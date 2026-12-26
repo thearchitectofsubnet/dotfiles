@@ -15,6 +15,8 @@ panel "Subnet Info Deck" {
 
   // Weather like the weather-net widget: place from ipapi, forecast from Open-Meteo.
   source wgeo = http("https://ipapi.co/json/") every 6h timeout 10s json
+  source cal = android.calendar
+  source quakes = http("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson") every 15m timeout 15s json
 
   // Which place the weather is for: the phone's own place, or a home city.
   state wCity = "local" persist
@@ -81,8 +83,8 @@ panel "Subnet Info Deck" {
   let wTimeZone = wCity == "ny" ? "America/New_York" : wCity == "paris" ? "Europe/Paris" : wCity == "seoul" ? "Asia/Seoul" : wCity == "tokyo" ? "Asia/Tokyo" : null
   let pinnedMoriQuotes = moriQuotes.filter(q => q.id == moriPinnedId)
   let currentMoriQuote = len(pinnedMoriQuotes) > 0 ? pinnedMoriQuotes[0] : len(moriQuotes) > 0 ? moriQuotes[moriQuoteIndex % len(moriQuotes)] : null
-  source wx = http(wLat == null ? null : "https://api.open-meteo.com/v1/forecast?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7&timezone=auto") every 30m timeout 15s json
-  source aq = http(wLat == null ? null : "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=us_aqi,european_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide,ammonia,dust,uv_index,aerosol_optical_depth&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=2") every 20m json timeout 15s status
+  source wx = http(wLat == null ? null : "https://api.open-meteo.com/v1/forecast?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,surface_pressure,is_day&hourly=temperature_2m,weather_code,precipitation_probability,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&forecast_days=7&timezone=auto") every 30m timeout 15s json
+  source aq = http(wLat == null ? null : "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=us_aqi,european_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide,ammonia,dust,uv_index,aerosol_optical_depth&hourly=us_aqi,pm2_5,uv_index&timezone=auto&forecast_days=2") every 20m json timeout 15s status
   source thm = android.modes
   source ssSys = android.system every 1h
   source ssLoc = cmd('awk -F\'\\t\' -v z=' + sh(ssSys.timezone) + ' \'$1 !~ /^#/ && $3 == z {print $2; exit}\' /usr/share/zoneinfo/zone1970.tab /usr/share/zoneinfo/zone.tab') every 1h
@@ -209,6 +211,10 @@ panel "Subnet Info Deck" {
   let aqCur = aq != null && aq.ok ? aq.out.current : null
   let aqAqi = aqCur != null ? round(aqCur.us_aqi ?? 0) : null
   let aqEu = aqCur != null ? round(aqCur.european_aqi ?? 0) : null
+  let uvIndex = aqCur == null ? null : aqCur.uv_index ?? null
+  let uvValue = uvIndex == null ? 0 : uvIndex
+  let uvLabel = uvValue < 3 ? "LOW" : uvValue < 6 ? "MODERATE" : uvValue < 8 ? "HIGH" : uvValue < 11 ? "VERY HIGH" : "EXTREME"
+  let uvAdvice = uvValue < 3 ? "No protection needed" : uvValue < 6 ? "Use SPF / shade" : uvValue < 8 ? "Protection required" : "Avoid midday sun"
   let aqCat = aqAqi == null ? "" : aqAqi <= 50 ? T.aqGood : aqAqi <= 100 ? T.aqMod : aqAqi <= 150 ? T.aqSens : aqAqi <= 200 ? T.aqUnhealthy : aqAqi <= 300 ? T.aqVery : T.aqHaz
   let aqPols = aqCur == null ? [] : [{ label: "PM2.5", v: aqCur.pm2_5 ?? 0, lim: 15 }, { label: "PM10", v: aqCur.pm10 ?? 0, lim: 45 }, { label: "NO2", v: aqCur.nitrogen_dioxide ?? 0, lim: 25 }, { label: "SO2", v: aqCur.sulphur_dioxide ?? 0, lim: 40 }, { label: "O3", v: aqCur.ozone ?? 0, lim: 100 }, { label: "CO", v: aqCur.carbon_monoxide ?? 0, lim: 4000 }]
   let aqOver = aqPols.filter(pp => pp.v > pp.lim)
@@ -347,6 +353,10 @@ panel "Subnet Info Deck" {
   let ckM = num(fmtTime(now, "M", wTimeZone, T.loc)) ?? 1
   let ckD = num(fmtTime(now, "d", wTimeZone, T.loc)) ?? 1
   let zodI = (ckM == 3 && ckD >= 21) || (ckM == 4 && ckD < 20) ? 0 : (ckM == 4 && ckD >= 20) || (ckM == 5 && ckD < 21) ? 1 : (ckM == 5 && ckD >= 21) || (ckM == 6 && ckD < 21) ? 2 : (ckM == 6 && ckD >= 21) || (ckM == 7 && ckD < 23) ? 3 : (ckM == 7 && ckD >= 23) || (ckM == 8 && ckD < 23) ? 4 : (ckM == 8 && ckD >= 23) || (ckM == 9 && ckD < 23) ? 5 : (ckM == 9 && ckD >= 23) || (ckM == 10 && ckD < 23) ? 6 : (ckM == 10 && ckD >= 23) || (ckM == 11 && ckD < 22) ? 7 : (ckM == 11 && ckD >= 22) || (ckM == 12 && ckD < 22) ? 8 : (ckM == 12 && ckD >= 22) || (ckM == 1 && ckD < 20) ? 9 : (ckM == 1 && ckD >= 20) || (ckM == 2 && ckD < 19) ? 10 : 11
+  let calNext = cal != null && cal.granted == true ? first((cal.events ?? []).filter(e => fmtTime(e.start, "yyyyMMdd", wTimeZone, T.loc) >= fmtTime(now, "yyyyMMdd", wTimeZone, T.loc))) : null
+  let quakeFeatures = quakes == null ? [] : quakes.features ?? []
+  let quakeCount = len(quakeFeatures)
+  let quakeStrongest = quakeFeatures.reduce((m, e) => max(m, e.properties.mag ?? 0), 0)
   let ckDoy = num(fmtTime(now, "DDD", wTimeZone, T.loc)) ?? 1
   let ckY = num(fmtTime(now, "yyyy", wTimeZone, T.loc)) ?? 2026
   let ckLeap = (ckY % 4 == 0 && ckY % 100 != 0) || ckY % 400 == 0
@@ -360,7 +370,8 @@ panel "Subnet Info Deck" {
   let alivePrevMonthDays = alivePrevMonth == 2 ? (alivePrevLeap ? 29 : 28) : contains([4, 6, 9, 11], alivePrevMonth) ? 30 : 31
   let aliveTotalMonths = max(0, (ckY - aliveYear) * 12 + ckM - aliveMonth - (ckD < aliveDay ? 1 : 0))
   let aliveYears = floor(aliveTotalMonths / 12)
-  let aliveDecades = floor(aliveYears / 10)
+  let aliveCenturies = floor(aliveYears / 100)
+  let aliveDecades = floor(aliveYears / 10) % 10
   let aliveYearsInDecade = aliveYears % 10
   let aliveMonths = aliveTotalMonths % 12
   let aliveDays = ckD >= aliveDay ? ckD - aliveDay : ckD + alivePrevMonthDays - aliveDay
@@ -871,6 +882,7 @@ component Heading(title) {
       align: center
       gap: 3
       Text { text: "Subnet Info Deck"; font: headline; fontSize: 19; fontWeight: 900; color: ink; weight: 1 }
+      Text { text: srv == "up" ? "SERVER UP" : "SERVER DOWN"; font: mono; fontSize: 8; color: srv == "up" ? ink : "#ffffff"; background: srv == "up" ? alpha(accent, 0.14) : alert; border: 0.5; borderColor: srv == "up" ? boxEdge : alert; radius: 8; padding: [5, 2]; maxLines: 1 }
       Text { text: "⚙"; font: mono; fontSize: 13; color: faint; border: 0.5; borderColor: boxEdge; radius: 10; padding: [7, 2]; maxLines: 1; onTap: ckSet = true }
     }
 
@@ -1039,13 +1051,27 @@ component Heading(title) {
                   Box { weight: 1; height: 4; background: m <= ckM ? highlight : alpha(ink, 0.16); radius: 2 }
                 }
               }
+              if calNext != null {
+                Row {
+                  fill: width
+                  gap: 3
+                  align: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
+                  Text { text: "CAL"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                  Text { text: calNext.title ?? "Event"; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+                  Text { text: calNext.allDay ? "ALL DAY" : fmtTime(calNext.start, "HH:mm", wTimeZone, T.loc); font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                }
+              }
               if ckZod {
                 Spacer { weight: 1 }
                 Box {
                   fill: width
                   height: 72
                   padding: [2, 2]
-                  background: ink
+                  background: #ffffff
                   border: srv == "down" ? 2 : 1
                   borderColor: boxEdge
                   radius: 12
@@ -1054,17 +1080,17 @@ component Heading(title) {
                     fill: true
                     let zodiacAccent = srv == "down" ? alert : accent
                     let stars = [[0.64, 0.28], [0.74, 0.42], [0.82, 0.2], [0.9, 0.36], [0.96, 0.18]]
-                    rect(0, 0, width, height, fill: linear(0, 0, width, 0, [mix(#090b12, zodiacAccent, srv == "down" ? 0.24 : 0.1), #080a0f]), radius: 10)
+                    rect(0, 0, width, height, fill: #ffffff, radius: 10)
                     for i in range(len(stars) - 1) {
                       line(stars[i][0] * width, stars[i][1] * height, stars[i + 1][0] * width, stars[i + 1][1] * height, stroke: alpha(zodiacAccent, 0.55), width: 0.8)
                     }
                     for p in stars {
                       circle(p[0] * width, p[1] * height, 1.2, fill: zodiacAccent)
                     }
-                    text(get(["♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"], zodI, ""), width * 0.12, height / 2, size: 30, align: center, color: srv == "down" ? #ffffff : accent)
-                    text(upper(T.zodiac), width * 0.24, height * 0.34, size: 8, align: start, color: faint, font: mono, letterSpacing: 2)
-                    text(get(T.zod, zodI, ""), width * 0.24, height * 0.69, size: 18, align: start, color: ink, font: headline, fontWeight: 900)
-                    text(fmtTime(now, "EEE · MMM d", wTimeZone, T.loc), width * 0.97, height / 2, size: 10, align: end, color: faint, font: mono)
+                    text(get(["♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"], zodI, ""), width * 0.12, height / 2, size: 30, align: center, color: zodiacAccent)
+                    text(upper(T.zodiac), width * 0.24, height * 0.34, size: 8, align: start, color: #666666, font: mono, letterSpacing: 2)
+                    text(get(T.zod, zodI, ""), width * 0.24, height * 0.69, size: 18, align: start, color: #181818, font: headline, fontWeight: 900)
+                    text("${moonNextName} · ${round(moonLit * 100)}% lit", width * 0.97, height / 2, size: 9, align: end, color: #666666, font: mono)
                   }
                 }
               }
@@ -1290,8 +1316,21 @@ component Heading(title) {
                   border: 0.5
                   borderColor: boxEdge
                   radius: 8
+                  Text { text: "${aliveCenturies}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
+                  Text { text: "CENTURIES"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                }
+                Column {
+                  weight: 1
+                  height: 58
+                  gap: 1
+                  align: center
+                  justify: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
                   Text { text: "${aliveDecades}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
-                  Text { text: "DECADES"; font: mono; style: small; color: faint; maxLines: 1 }
+                  Text { text: "DECADES"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
                 }
                 Column {
                   weight: 1
@@ -1304,7 +1343,7 @@ component Heading(title) {
                   borderColor: boxEdge
                   radius: 8
                   Text { text: "${aliveYearsInDecade}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
-                  Text { text: "YEARS"; font: mono; style: small; color: faint; maxLines: 1 }
+                  Text { text: "YEARS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
                 }
                 Column {
                   weight: 1
@@ -1317,7 +1356,7 @@ component Heading(title) {
                   borderColor: boxEdge
                   radius: 8
                   Text { text: "${aliveMonths}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
-                  Text { text: "MONTHS"; font: mono; style: small; color: faint; maxLines: 1 }
+                  Text { text: "MONTHS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
                 }
                 Column {
                   weight: 1
@@ -1330,7 +1369,7 @@ component Heading(title) {
                   borderColor: boxEdge
                   radius: 8
                   Text { text: "${aliveDays}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
-                  Text { text: "DAYS"; font: mono; style: small; color: faint; maxLines: 1 }
+                  Text { text: "DAYS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
                 }
               }
             }
@@ -1426,6 +1465,76 @@ component Heading(title) {
             text("-6h", 16, 12, size: 9, align: center, color: alpha(srv == "down" ? ckSkyAccent : ckInkStart, 0.8))
             text("+6h", width - 16, 12, size: 9, align: center, color: alpha(srv == "down" ? ckSkyAccent : ckInkEnd, 0.8))
           }
+        }
+      }
+      if ckSky {
+        Row {
+          fill: width
+          gap: 3
+          Column {
+            weight: 1
+            height: 54
+            gap: 1
+            align: center
+            justify: center
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            Text { text: "SUNRISE"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+            Text { text: sub(ckRiseS ?? "07:00", 11, 16); font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+          }
+          Column {
+            weight: 1
+            height: 54
+            gap: 1
+            align: center
+            justify: center
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            Text { text: "SUNSET"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+            Text { text: sub(ckSetS ?? "17:00", 11, 16); font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+          }
+          Column {
+            weight: 1
+            height: 54
+            gap: 1
+            align: center
+            justify: center
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            Text { text: "DAYLIGHT"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+            Text { text: "${floor(ckDayLen)}h ${round((ckDayLen - floor(ckDayLen)) * 60)}m"; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+          }
+          Column {
+            weight: 1
+            height: 54
+            gap: 1
+            align: center
+            justify: center
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            Text { text: "UV · ${uvLabel}"; font: mono; fontSize: 8; color: uvValue >= 6 ? alert : faint; maxLines: 1 }
+            Text { text: "${round(uvValue)}"; font: headline; fontSize: 18; fontWeight: 900; color: ink; maxLines: 1 }
+            Text { text: uvAdvice; font: mono; fontSize: 7; color: faint; align: center; maxLines: 2 }
+          }
+        }
+      }
+      if quakeCount >= 0 {
+        Row {
+          fill: width
+          height: 34
+          gap: 6
+          align: center
+          padding: [3, 4]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          Text { text: "SEISMIC"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+          Text { text: "${quakeCount} M4.5+"; font: headline; fontSize: 14; fontWeight: 900; color: quakeCount > 0 ? ink : faint; weight: 1; maxLines: 1 }
+          Text { text: "STRONGEST M${fixed(quakeStrongest, 1)}"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
         }
       }
       if ckCities {
@@ -1697,8 +1806,8 @@ component Heading(title) {
         gap: 3
         Column {
           weight: 1.35
-          height: 128
-          gap: 2
+          height: 176
+          gap: 3
           justify: center
           padding: [4, 3]
           border: 0.5
@@ -1707,7 +1816,9 @@ component Heading(title) {
           if wcur != null {
             Row {
               fill: width
-              gap: 3
+              height: 112
+              gap: 4
+              align: center
               Column {
                 weight: 1
                 height: 112
@@ -1725,8 +1836,62 @@ component Heading(title) {
                 justify: center
                 Text { text: wPlaceN; font: mono; style: small; color: faint; fill: width; maxLines: 1 }
                 Text { text: "${T.feels} ${round(wcur.apparent_temperature)}°"; font: mono; style: small; color: ink; maxLines: 1 }
-                Text { text: "${T.wind} ${round(wcur.wind_speed_10m)} km/h"; font: mono; style: small; color: ink; maxLines: 1 }
-                Text { text: "${round(wcur.relative_humidity_2m)}%"; font: mono; style: small; color: ink; maxLines: 1 }
+                Text { text: "UV ${uvIndex == null ? "—" : round(uvIndex)} · ${uvLabel}"; font: mono; style: small; color: uvValue >= 6 ? alert : ink; maxLines: 1 }
+              }
+            }
+            Row {
+              fill: width
+              height: 54
+              gap: 3
+              Column {
+                weight: 1
+                height: 54
+                gap: 1
+                align: center
+                justify: center
+                border: 0.5
+                borderColor: boxEdge
+                radius: 10
+                Text { text: "HUMIDITY"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                Text { text: "${round(wcur.relative_humidity_2m)}%"; font: headline; fontSize: 18; fontWeight: 900; color: ink; maxLines: 1 }
+              }
+              Column {
+                weight: 1
+                height: 54
+                gap: 1
+                align: center
+                justify: center
+                border: 0.5
+                borderColor: boxEdge
+                radius: 10
+                Text { text: "PRESSURE"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                Text { text: "${round(wcur.surface_pressure)} hPa"; font: headline; fontSize: 15; fontWeight: 900; color: ink; maxLines: 1 }
+              }
+              Column {
+                weight: 1
+                height: 54
+                gap: 1
+                align: center
+                justify: center
+                border: 0.5
+                borderColor: boxEdge
+                radius: 10
+                Text { text: "WIND"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                Text { text: "${round(wcur.wind_speed_10m)}"; font: headline; fontSize: 18; fontWeight: 900; color: ink; maxLines: 1 }
+                Text { text: "km/h"; font: mono; fontSize: 7; color: faint; maxLines: 1 }
+              }
+              Column {
+                weight: 1
+                height: 54
+                gap: 1
+                align: center
+                justify: center
+                border: 0.5
+                borderColor: boxEdge
+                radius: 10
+                Text { text: "GUSTS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+                Text { text: "${round(wcur.wind_gusts_10m)}"; font: headline; fontSize: 18; fontWeight: 900; color: ink; maxLines: 1 }
+                Text { text: "km/h"; font: mono; fontSize: 7; color: faint; maxLines: 1 }
               }
             }
           } else {
@@ -1736,7 +1901,7 @@ component Heading(title) {
         Row {
           weight: 1
           fill: width
-          height: 128
+          height: 176
           gap: 4
           align: center
           padding: [4, 3]
@@ -1751,33 +1916,52 @@ component Heading(title) {
               let cx = width / 2
               let cy = height / 2
               let r = width / 2 - 3
-              let moonBase = ckSkyNow
-              let moonHighlight = mix(moonBase, #ffffff, 0.24)
-              let moonEdge = mix(moonBase, #000000, 0.28)
-              let moonDetail = ckENow >= 0 ? (srv == "down" ? #650b10 : #222222) : (srv == "down" ? alert : #f5f5f5)
-              circle(cx, cy, r, fill: radial(cx - r * 0.25, cy - r * 0.3, r * 1.5, [moonHighlight, moonBase, moonEdge]))
-              for p in [[-0.34, -0.28, 0.13], [0.3, -0.31, 0.1], [0.22, 0.27, 0.17], [-0.18, 0.39, 0.08], [0.02, -0.02, 0.07]] {
-                circle(cx + r * p[0], cy + r * p[1], r * p[2], fill: alpha(moonDetail, 0.2))
-                circle(cx + r * p[0], cy + r * p[1], r * p[2], stroke: alpha(moonDetail, 0.35), width: 0.8)
+              if ckENow >= 0 {
+                let sunColor = srv == "down" ? alert : accent
+                let sunGlow = mix(sunColor, #ffffff, 0.35)
+                circle(cx, cy, r * 1.18, fill: radial(cx, cy, r * 1.18, [alpha(sunColor, 0.28), alpha(sunColor, 0)]))
+                for i in range(12) {
+                  let a = rad(i * 30)
+                  line(cx + cos(a) * r * 0.72, cy + sin(a) * r * 0.72, cx + cos(a) * r * 1.02, cy + sin(a) * r * 1.02, stroke: sunColor, width: 1.2)
+                }
+                circle(cx, cy, r * 0.58, fill: radial(cx - r * 0.12, cy - r * 0.12, r * 0.75, [sunGlow, sunColor]))
+                circle(cx, cy, r * 0.58, stroke: boxEdge, width: 1)
+              } else {
+                let moonBase = ckSkyNow
+                let moonHighlight = mix(moonBase, #ffffff, 0.24)
+                let moonEdge = mix(moonBase, #000000, 0.28)
+                let moonDetail = srv == "down" ? alert : #f5f5f5
+                circle(cx, cy, r, fill: radial(cx - r * 0.25, cy - r * 0.3, r * 1.5, [moonHighlight, moonBase, moonEdge]))
+                for p in [[-0.34, -0.28, 0.13], [0.3, -0.31, 0.1], [0.22, 0.27, 0.17], [-0.18, 0.39, 0.08], [0.02, -0.02, 0.07]] {
+                  circle(cx + r * p[0], cy + r * p[1], r * p[2], fill: alpha(moonDetail, 0.2))
+                  circle(cx + r * p[0], cy + r * p[1], r * p[2], stroke: alpha(moonDetail, 0.35), width: 0.8)
+                }
+                let s = moonWaxing ? 1 : -1
+                let c = cos(moonAngle)
+                let angles = range(-18, 19).map(i => i * 5)
+                let sa = angles.map(a => sin(rad(a)))
+                let ca = angles.map(a => cos(rad(a)))
+                let opp = angles.map((a, i) => [cx - s * r * ca[i], cy + r * sa[i]])
+                let term = angles.map((a, i) => [cx + s * r * c * ca[i], cy + r * sa[i]])
+                let shade = srv == "down" ? mix(#202126, alert, 0.3) : #202126
+                path(moonWaxing ? flatten([term, reverse(opp)]) : flatten([opp, reverse(term)]), closed: true, fill: shade)
+                circle(cx, cy, r - 0.5, stroke: boxEdge, width: 1)
               }
-              let s = moonWaxing ? 1 : -1
-              let c = cos(moonAngle)
-              let angles = range(-18, 19).map(i => i * 5)
-              let sa = angles.map(a => sin(rad(a)))
-              let ca = angles.map(a => cos(rad(a)))
-              let opp = angles.map((a, i) => [cx - s * r * ca[i], cy + r * sa[i]])
-              let term = angles.map((a, i) => [cx + s * r * c * ca[i], cy + r * sa[i]])
-              let shade = srv == "down" ? mix(#202126, alert, 0.3) : #202126
-              path(moonWaxing ? flatten([term, reverse(opp)]) : flatten([opp, reverse(term)]), closed: true, fill: shade)
-              circle(cx, cy, r - 0.5, stroke: boxEdge, width: 1)
             }
           }
           Column {
             weight: 1
             gap: 2
-            Text { text: M.phases[moonPhaseIndex]; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 2 }
-            Text { text: "${M.dayPrefix}${moonDay}${M.daySuffix} · ${fixed(moonLit * 100, 2)}${M.litSuffix}"; font: mono; style: small; color: faint }
-            Text { text: moonNext; font: mono; style: small; color: faint; maxLines: 2 }
+            if ckENow >= 0 {
+              Text { text: "Sun"; font: headline; fontSize: 18; fontWeight: 900; color: ink; maxLines: 1 }
+              Text { text: "UV ${uvIndex == null ? "—" : round(uvIndex)} · ${uvLabel}"; font: mono; style: small; color: uvValue >= 6 ? alert : faint; maxLines: 1 }
+              Text { text: "${uvAdvice}"; font: mono; style: small; color: faint; maxLines: 2 }
+              Text { text: "sunset ${sub(ckSetS ?? "17:00", 11, 16)}"; font: mono; style: small; color: faint; maxLines: 1 }
+            } else {
+              Text { text: M.phases[moonPhaseIndex]; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 2 }
+              Text { text: "${M.dayPrefix}${moonDay}${M.daySuffix} · ${fixed(moonLit * 100, 2)}${M.litSuffix}"; font: mono; style: small; color: faint }
+              Text { text: moonNext; font: mono; style: small; color: faint; maxLines: 2 }
+            }
             Text { text: "${wPlaceN} · ${fmtTime(now, "HH:mm", wTimeZone, T.loc)}"; font: mono; style: small; color: faint; maxLines: 1 }
           }
         }
@@ -1789,7 +1973,7 @@ component Heading(title) {
           for i in take(wHIdx, 8) {
             Column {
               weight: 1
-              height: 72
+              height: 84
               gap: 1
               align: center
               justify: center
@@ -1799,7 +1983,7 @@ component Heading(title) {
               radius: 10
               Text { text: sub(wHT[i], 11, 16); font: mono; style: small; color: faint; maxLines: 1 }
               Text { text: "${round(wx.hourly.temperature_2m[i])}°"; font: bodyB; fontSize: 14; color: ink; maxLines: 1 }
-              Text { text: get(T.wmo, str(wx.hourly.weather_code[i]), "····"); font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: get(T.wmo, str(wx.hourly.weather_code[i]), "····"); font: mono; fontSize: 8; color: faint; align: center; maxLines: 2 }
               if (wx.hourly.precipitation_probability[i] ?? 0) >= 20 {
                 Text { text: "${round(wx.hourly.precipitation_probability[i])}%"; font: mono; style: small; color: ink; maxLines: 1 }
               }
@@ -1812,7 +1996,7 @@ component Heading(title) {
           for i in range(5) {
             Column {
               weight: 1
-              height: 72
+              height: 84
               gap: 1
               align: center
               justify: center
@@ -1821,7 +2005,7 @@ component Heading(title) {
               borderColor: boxEdge
               radius: 10
               Text { text: i == 0 ? T.today : lower(fmtTime(now + 86400 * i, "EEE", wTimeZone, T.loc)); font: mono; style: small; color: ink; maxLines: 1 }
-              Text { text: get(T.wmo, str(wx.daily.weather_code[i]), "····"); font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: get(T.wmo, str(wx.daily.weather_code[i]), "····"); font: mono; fontSize: 8; color: faint; align: center; maxLines: 2 }
               Text { text: "${round(wx.daily.temperature_2m_max[i])}°/${round(wx.daily.temperature_2m_min[i])}°"; font: bodyB; fontSize: 12; color: ink; maxLines: 1 }
               if (wx.daily.precipitation_probability_max[i] ?? 0) >= 20 {
                 Text { text: "${round(wx.daily.precipitation_probability_max[i])}%"; font: mono; style: small; color: alert; maxLines: 1 }

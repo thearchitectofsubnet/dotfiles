@@ -13,16 +13,7 @@ version = 1
 columns = 9
 
 [[page]]
-face = "market-face-leprosmoar-vozdushnaya-trevoga.owl"
-
-[[page]]
-face = "market-face-erickwendel-sky-net.owl"
-
-[[page]]
-face = "market-face-michaelt025-sky.owl"
-
-[[page]]
-face = "market-face-rudrakashyap6674-code-solar-system.owl"
-
-[[page]]
-face = "subnet-home.owl"
+tiles = [
+  { widget = "subnet-home.owl", x = 0, y = 0, w = 9, h = 7 },
+  { widget = "terminal-my4euq8e.owl", x = 0, y = 7, w = 9, h = 10 },
+]

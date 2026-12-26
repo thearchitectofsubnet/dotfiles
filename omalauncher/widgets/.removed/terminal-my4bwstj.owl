@@ -1,0 +1,14 @@
+widget "terminal" {
+  page: 1
+  order: 5
+  size: 6x4
+  minSize: 2x2
+  padding: 0
+
+  requires { pacman: ["bash"] }
+  meta { owl: 2 }
+
+  // A real shell in the tile. Tap it to type; tap outside it or press Back to let go.
+  // An explicit interactive shell stays running instead of executing a finite command.
+  Terminal { command: "exec /bin/bash --noprofile --norc -i"; fontSize: 10 }
+}

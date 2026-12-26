@@ -1,10 +1,11 @@
-face "Subnet Home" {
+widget "Subnet Home" {
   // The day's curious news, tech news and the week's best reads, set as an old newspaper: a New York
   // daily, a Paris daily, Seoul's 申報 (1872) or Tokyo's 東京日日新聞 (1872). The WORKTREES menu at the
   // foot picks the paper and its language (New York English, Paris French, Seoul Korean, Tokyo Japanese) and the news section.
   meta { owl: 23; description: "Curious and tech set as an old newspaper: New York, Paris, Seoul or Tokyo, in English, French, Korean or Japanese"; version: "5.55"; license: "MIT"; category: "news" }
-  page: 0
-  edge: true
+  page: 1
+  order: 1
+  size: 9x8
 
   requires { pacman: ["python", "jq", "findutils", "sqlite", "iproute2", "iputils", "gawk", "qrencode", "procps-ng"] }
 
@@ -2074,8 +2075,9 @@ face "Subnet Home" {
 
     Column {
       fill: true
+      lazy: true
       gap: 2
-      padding: [screenLeft + 8, screenTop + 6, screenRight + 8, 0]
+      padding: [4, 4]
       ServerDownBanner { }
 
       // The music box: one line when nothing is playing, otherwise cover art at the chosen size with
@@ -2624,7 +2626,7 @@ face "Subnet Home" {
 
 
       ServerDownBanner { }
-      Spacer { height: screenInset + 8 }
+      Spacer { height: 8 }
     }
   }
   // The worktrees, in their own box: picked from the menu, back with ✕.

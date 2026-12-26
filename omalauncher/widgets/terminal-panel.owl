@@ -1,0 +1,17 @@
+panel "terminal" {
+  meta { description: "Terminal panel for Omaterminal"; owl: 11 }
+
+  Column {
+    fill: true
+    align: center
+    justify: center
+    gap: 12
+
+    Text { text: "Omaterminal"; style: title }
+    Text { text: "Terminal"; style: muted }
+    Button {
+      text: "Open terminal"
+      onTap: terminal("exec /usr/bin/bash --noprofile --norc -i", "Omaterminal")
+    }
+  }
+}

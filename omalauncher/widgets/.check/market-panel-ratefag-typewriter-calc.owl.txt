@@ -1,0 +1,4 @@
+sha256 4562e788dc13c37e1a9058cfe60deb6fdce39f537fb8c6390fb4ec593ac91f60
+result ok
+preview-skipped 4562e788dc13c37e1a9058cfe60deb6fdce39f537fb8c6390fb4ec593ac91f60 a panel has no tile
+screen 4562e788dc13c37e1a9058cfe60deb6fdce39f537fb8c6390fb4ec593ac91f60 1080x2460

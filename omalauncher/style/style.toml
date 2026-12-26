@@ -54,4 +54,3 @@ keyboard-button = false
 [gestures]
 swipe-up = "subnet-app-drawer.owl"
 swipe-down = "subnet-info-deck.owl"
-double-tap = "market-panel-ratefag-typewriter-calc.owl"
