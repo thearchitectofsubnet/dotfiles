@@ -1,0 +1,77 @@
+keybar "terminal key bar" {
+  // The keys a phone keyboard lacks, over it while you type in a terminal: on home and in a Linux app's window. They're
+  // yours to change: ask your agent to edit them. .stock-keybar.owl next to it is this file as the launcher ships it, kept
+  // up to date: compare the two to see what changed in a newer launcher. If this file is gone or doesn't compile, the
+  // stock keys show instead.
+  meta { description: "The key bar over the keyboard while typing in a terminal: esc, ctrl, alt, shift and tab"; version: "1.11"; license: "MIT"; category: "system"; owl: 23 }
+  source kb = android.modifiers
+  // The key under the finger, drawn pressed.
+  state down = ""
+
+  // Each key: what it shows, then what it sends, pressKey(...)'s names, or the modifier it latches.
+  let keys = [
+    {label: "esc", key: "esc"},
+    {label: "ctrl", latch: "ctrl"},
+    {label: "alt", latch: "alt"},
+    {label: "shift", latch: "shift"},
+    {label: "tab", key: "tab"}
+  ]
+
+  // A key that sends as the finger goes down: a bordered box, accented while pressed.
+  component Plain(k) {
+    Box {
+      fill: true
+      align: center
+      radius: 8 * corners
+      border: 1
+      borderColor: down == k.label ? accent : border
+      onPress: {
+        if repeat == 0 {
+          down = k.label
+          haptic("light")
+        }
+        pressKey(k.key)
+      }
+      onRelease: down = ""
+      Text { text: k.label; font: mono; fontSize: 14; maxLines: 1; align: center; color: down == k.label ? accent : foreground }
+    }
+  }
+
+  // ctrl, alt and shift: a tap holds one for the next key, its border accented, and a long press until tapped again.
+  component Latched(k) {
+    let held = get(kb ?? {}, k.latch, "off")
+    Box {
+      fill: true
+      align: center
+      radius: 8 * corners
+      border: held == "locked" ? 3 : held == "once" ? 2 : 1
+      borderColor: held == "off" ? border : accent
+      onPress: haptic("light")
+      onTap: latch(k.latch)
+      onLongPress: latch(k.latch, "locked")
+      Text { text: k.label; font: mono; fontSize: 14; align: center; color: held == "off" ? foreground : accent }
+    }
+  }
+
+  // Only each key's own box, no frame around them all: gapsOut keeps them off the screen's sides and the keyboard, as
+  // the terminal key bar's settings › style says.
+  Column {
+    padding: [gapsOut, 0, gapsOut, gapsOut]
+    Row {
+      height: 40
+      gap: 0
+      for k in keys {
+        Box {
+          weight: 1
+          fill: height
+          padding: 3
+          if k.latch != null {
+            Latched { k: k }
+          } else {
+            Plain { k: k }
+          }
+        }
+      }
+    }
+  }
+}

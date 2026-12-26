@@ -1,0 +1,77 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "theme": "system",
+  "autoupdate": false,
+  "instructions": [
+    "/root/.config/opencode/memory.md"
+  ],
+  "compaction": {
+    "auto": true,
+    "keep": {
+      "tokens": 24000
+    },
+    "buffer": "20%"
+  },
+  "plugins": [
+    "@tarquinen/opencode-dcp@latest",
+    "envsitter-guard@latest",
+    "opencode-dir-tree-tui",
+    "opencode-skills-tui",
+    "opencode-update-notifier",
+    "opencode-agent-memory",
+    "opencode-handoff",
+    "@knikolov/opencode-plugin-simple-memory",
+    "opencode-deja",
+    "@aerovato/operator-opencode-v2@latest",
+    "opencode-snippets",
+    "opencode-opendock",
+    "@jeffreyjyz/opencode-session-tools",
+    "opencode-todolist",
+    "@josxa/opencode-recall",
+    "opencode-sessions-sidebar"
+  ],
+  "mcp": {
+    "lemma": {
+      "type": "local",
+      "command": [
+        "npx",
+        "-y",
+        "lemma-mcp@latest"
+      ],
+      "enabled": true
+    },
+    "orchestrator": {
+      "type": "local",
+      "command": [
+        "/root/.local/share/state/prefix/console-orchestrator/current/bin/console-orchestrator",
+        "mcp",
+        "serve"
+      ],
+      "enabled": true
+    },
+    "servers": {
+      "opendock": {
+        "type": "remote",
+        "url": "https://www.opendock.net/api/mcp"
+      }
+    }
+  },
+  "provider": {
+    "ollama": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Ollama",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
+      "models": {
+        "smollm2:135m": {
+          "name": "smollm2 135m"
+        },
+        "qwen3:0.6b": {
+          "name": "qwen3 0.6b"
+        }
+      }
+    }
+  },
+  "model": "opencode/subq-savant-1.4-free"
+}

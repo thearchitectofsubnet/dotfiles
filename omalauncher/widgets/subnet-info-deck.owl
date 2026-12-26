@@ -1,0 +1,2055 @@
+panel "Subnet Info Deck" {
+  // A TUI-style deck for swiping down on home: multi-city clock, weather and moon,
+  // the phone's controls and this Linux system's state.
+  meta { owl: 23; description: "Subnet Home style info deck: multi-city clock, date, planet state, controls and system info, in rounded boxes"; version: "4.6"; license: "MIT"; category: "system" }
+  opacity: 0.97
+  keyboard: false
+
+  requires { pacman: ["procps-ng", "gawk", "iputils", "iproute2", "openssh"] }
+
+  source now = clock every 1s
+  state sysTarget = "local" persist
+  state sysPick = false
+  source sshHosts = cmd("if [ -r \"$HOME/.ssh/config\" ]; then awk 'tolower($1) == \"host\" { for (i=2; i<=NF; i++) if ($i !~ /[*?!]/ && tolower($i) != \"local\") print $i }' \"$HOME/.ssh/config\" | sort -u; fi") every 1m
+  on sshHosts { if sysTarget != "local" && !contains(lines(value ?? ""), sysTarget) { sysTarget = "local" } }
+
+  // Weather like the weather-net widget: place from ipapi, forecast from Open-Meteo.
+  source wgeo = http("https://ipapi.co/json/") every 6h timeout 10s json
+
+  // Which place the weather is for: the phone's own place, or a home city.
+  state wCity = "local" persist
+  state ckDate = true persist
+  state ckZod = true persist
+  state ckCnt = true persist
+  state aliveName = "ARCHITECT" persist
+  state aliveNameDraft = "ARCHITECT"
+  state aliveDay = 15 persist
+  state aliveMonth = 9 persist
+  state aliveYear = 1999 persist
+  state aliveDayDraft = "15"
+  state aliveMonthDraft = "09"
+  state aliveYearDraft = "1999"
+  state aliveError = ""
+  state alivePop = false
+  state moriQuotes = [
+    {id: "plato-apology", text: "A man who is good for anything ought not to calculate the chance of living or dying; he ought only to consider whether in doing anything he is doing right or wrong.", author: "Plato", source: "Apology, Jowett translation"},
+    {id: "epicurus-menoeceus", text: "Death, therefore, the most awful of evils, is nothing to us, seeing that, when we are, death is not come, and, when death is come, we are not.", author: "Epicurus", source: "Letter to Menoeceus, Hicks translation"},
+    {id: "marcus-ii", text: "Since it is possible that thou mayest depart from life this very moment, regulate every act and thought accordingly.", author: "Marcus Aurelius", source: "Meditations, Book II, Long translation"},
+    {id: "marcus-iv", text: "Within a very short time both thou and he will be dead; and soon not even your names will be left behind.", author: "Marcus Aurelius", source: "Meditations, Book IV, Long translation"},
+    {id: "marcus-last", text: "Thou wilt give thyself relief, if thou doest every act of thy life as if it were the last.", author: "Marcus Aurelius", source: "Meditations, Book II, Long translation"}
+  ] persist
+  state moriQuoteIndex = 0 persist
+  state moriPinnedId = "" persist
+  state moriIntervalMin = 15 persist
+  state moriNextAt = 0 persist
+  state moriNextId = 1 persist
+  state moriPop = false
+  state moriTextDraft = ""
+  state moriAuthorDraft = ""
+  state moriSourceDraft = ""
+  state moriIntervalDraft = "15"
+  state moriError = ""
+  state ckSec = true persist
+  state ckCities = true persist
+  state ckSky = true persist
+  state ck24 = true persist
+  state ckFmt = 0 persist
+  state ckSet = false
+  state thIsDark = false persist
+  state thApplied = null persist
+  state ssCoords = ""  persist   // "latitude, longitude" ssTyped in the screen; empty: the timezone's
+  state ssDay = ""    persist   // empty: the first light-looking installed theme
+  state ssNight = ""  persist
+  state ssMode = "auto"    persist   // auto: the sun decides; day/night: pin one
+  state ssQueue = []       persist   // [[Unix time, 1|-1], ...] switches still to come
+  state ssLast = 0    persist   // when the last one fired, so a re-ssPlan can't re-arm it
+  state ssPick = ""                  // "" hides the theme list; "day"/"night" is which ssPick it ssSets
+  state thPop = false
+  state ssQ = ""
+  state tmPop = false
+  state tmSet = false
+  on now {
+    if len(moriQuotes) > 1 && moriPinnedId == "" && now >= moriNextAt {
+      let oldQuoteIndex = moriQuoteIndex % len(moriQuotes)
+      let nextQuoteIndex = random(len(moriQuotes) - 1)
+      moriQuoteIndex = nextQuoteIndex >= oldQuoteIndex ? nextQuoteIndex + 1 : nextQuoteIndex
+      moriNextAt = now + moriIntervalMin * 60
+    }
+  }
+  let wLat = wCity == "ny" ? 40.7128 : wCity == "paris" ? 48.8566 : wCity == "seoul" ? 37.5665 : wCity == "tokyo" ? 35.6762 : wgeo == null ? null : wgeo.latitude
+  let wLon = wCity == "ny" ? -74.006 : wCity == "paris" ? 2.3522 : wCity == "seoul" ? 126.9780 : wCity == "tokyo" ? 139.6503 : wgeo == null ? null : wgeo.longitude
+  let wTimeZone = wCity == "ny" ? "America/New_York" : wCity == "paris" ? "Europe/Paris" : wCity == "seoul" ? "Asia/Seoul" : wCity == "tokyo" ? "Asia/Tokyo" : null
+  let pinnedMoriQuotes = moriQuotes.filter(q => q.id == moriPinnedId)
+  let currentMoriQuote = len(pinnedMoriQuotes) > 0 ? pinnedMoriQuotes[0] : len(moriQuotes) > 0 ? moriQuotes[moriQuoteIndex % len(moriQuotes)] : null
+  source wx = http(wLat == null ? null : "https://api.open-meteo.com/v1/forecast?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7&timezone=auto") every 30m timeout 15s json
+  source aq = http(wLat == null ? null : "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=us_aqi,european_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,ozone,carbon_monoxide,ammonia,dust,uv_index,aerosol_optical_depth&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=2") every 20m json timeout 15s status
+  source thm = android.modes
+  source ssSys = android.system every 1h
+  source ssLoc = cmd('awk -F\'\\t\' -v z=' + sh(ssSys.timezone) + ' \'$1 !~ /^#/ && $3 == z {print $2; exit}\' /usr/share/zoneinfo/zone1970.tab /usr/share/zoneinfo/zone.tab') every 1h
+  source ssStyle = cmd("cat ~/.config/omalauncher/style/style.toml") every 1m
+  source ssThemes = cmd('for d in "$HOME/.config/omarchy/themes" "$HOME/.local/share/omarchy/themes"; do ls -1p "$d" 2>/dev/null; done') every 10m
+  let sysScript = """
+    read -r _ a b c d e f g h _ < /proc/stat
+    pt=$((a+b+c+d+e+f+g+h)); pi=$((d+e))
+    sleep 1
+    read -r _ a b c d e f g h _ < /proc/stat
+    t=$((a+b+c+d+e+f+g+h)); id=$((d+e))
+    dt=$((t-pt)); di=$((id-pi))
+    cpu=$((dt > 0 ? (100 * (dt-di)) / dt : 0))
+    mt=0; ma=0; st=0; sf=0
+    while read -r k v _; do
+      case $k in MemTotal:) mt=$v;; MemAvailable:) ma=$v;; SwapTotal:) st=$v;; SwapFree:) sf=$v;; esac
+    done < /proc/meminfo
+    read -r ds du < <(df -B1 --output=size,used / | tail -1)
+    read -r up _ < /proc/uptime
+    fs=0; fn=0
+    for x in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do
+      [ -r "$x" ] && { read -r v < "$x"; fs=$((fs+v)); fn=$((fn+1)); }
+    done
+    ps=$(ps -e --no-headers 2>/dev/null | wc -l)
+    cores=$(nproc)
+    battery=null
+    for x in /sys/class/power_supply/BAT*/capacity; do
+      [ -r "$x" ] && { read -r battery < "$x"; break; }
+    done
+    pgrep -f '[c]onsole-server' >/dev/null && srv=up || srv=down
+    [ -f "$HOME/.local/state/console/dev-mode" ] && dev=on || dev=off
+    printf '{"cpu":%d,"memT":%d,"memU":%d,"swT":%d,"swU":%d,"dT":%d,"dU":%d,"up":%d,"mhz":%d,"cores":%d,"procs":%d,"bat":%s,"srv":"%s","dev":"%s"}\n' \
+      "$cpu" "$((mt*1024))" "$(((mt-ma)*1024))" "$((st*1024))" "$(((st-sf)*1024))" "$ds" "$du" "${up%.*}" "$((fn ? fs/fn/1000 : 0))" "$cores" "$ps" "$battery" "$srv" "$dev"
+  """
+  let sysCommand = sysTarget == "local" ? "bash -c ${sh(sysScript)}" : "printf %s ${sh(sysScript)} | ssh -o BatchMode=yes -o ConnectTimeout=5 ${sh(sysTarget)} bash -s"
+  source sysRaw = cmd(sysCommand) every 10s timeout 20s json status
+  source bat = android.battery
+  source pw = android.power every 2s
+  source net = android.network every 2s
+
+  state sysDown = 0
+  state sysUpl = 0
+  on net {
+    if old != null && value.uptime > old.uptime && value.rx >= old.rx && value.tx >= old.tx {
+      sysDown = (value.rx - old.rx) / (value.uptime - old.uptime)
+      sysUpl = (value.tx - old.tx) / (value.uptime - old.uptime)
+    }
+  }
+  let sysTargets = ["local"] + lines(sshHosts ?? "").filter(host => host != "" && lower(host) != "local")
+  let sys = sysRaw != null && sysRaw.ok ? sysRaw.out : null
+  let srv = sys == null ? (sysTarget == "local" ? "down" : "unreachable") : sys.srv
+  let dev = sys == null ? "offline" : sys.dev
+  let sysMemPct = sys.memT ? sys.memU / sys.memT * 100 : null
+  let sysSwPct = sys.swT ? sys.swU / sys.swT * 100 : 0
+  let sysBatPct = sysTarget == "local" ? (bat == null ? null : bat.level) : (sys == null ? null : sys.bat)
+  let sysBatSub = sysTarget == "local" ? (bat == null ? "—" : bat.charging ? "${bat.temp}° ⚡" : "${bat.temp}°") : (sysBatPct == null ? "—" : "${sysBatPct}%")
+  let sysDiskPct = sys.dT ? sys.dU / sys.dT * 100 : null
+  let sysCpuHist = history(sys.cpu, 60)
+  let sysMemHist = history(sysMemPct, 60)
+
+  // The language Subnet Home is speaking, written by its face.
+  source sl = file("~/.config/omalauncher/subnet-lang")
+
+  // What's read in the language Subnet Home is speaking. The local clock time
+  // and the local weather stay the phone's own.
+  let texts = {
+    en: { clock: "clock", weather: "weather", controls: "controls", now: "now", system: "system", vol: "vol", light: "light", display: "display", automatic: "automatic", manual: "manual", alarm: "alarm", kernel: "kernel", load: "load", up: "up", mem: "mem", disk: "disk", shell: "shell ready", feels: "feels", wind: "wind", today: "today", offline: "offline", none: "none", on: "on", off: "off", muted: "muted", torch: "torch", dnd: "dnd", sound: "sound", wLocal: "Local", thTitle: "Theme", thToggle: "toggle launcher + shell theme", thNow: "active theme", thNext: "next", thRise: "sunrise", thSet: "sunset", thAuto: "auto", thDayPin: "always day", thNightPin: "always night", thPlace: "place", thNoPlace: "no place yet", thCoordsPh: "lat, lon", thUseTz: "use timezone", thBad: "those coordinates don't parse", thUp: "sun is up", thDown: "sun is down", thApply: "apply now", thNote: "sun times come from your timezone's coordinates; type lat, lon to override", thSearch: "search themes", selfAd: "SUBNET SERVER", srvL: "server", devL: "dev", sysCpu: "CPU", sysSwap: "Swap", sysBat: "Battery", sysChg: "charging", sysProcs: "procs", sysFree: "free", sysVpnOn: "VPN on", sysVpnOff: "VPN off", sysPingIn: "ping 1.1.1.1", sysPingWait: "pinging…", aqTitle: "Air quality", aqGood: "Good", aqMod: "Moderate", aqSens: "Sensitive", aqUnhealthy: "Unhealthy", aqVery: "Very unhealthy", aqHaz: "Hazardous", aqAbove: "above WHO", aqAll: "All within WHO limits", aqPol: "POLLUTANTS · µg/m³", aqOff: "no connection", date: "date", settings: "settings", week: "week", doy: "day of year", left: "days left", zodiac: "zodiac", counts: "week & year counts", seconds: "seconds", cities: "city times", skyBox: "local sky box", h24: "24-hour clock", done: "Done", dateFull: "EEEE, MMMM d, yyyy", loc: "en-US", zod: ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo", "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"], wmo: { "0": "clear sky", "1": "mainly clear", "2": "partly cloudy", "3": "overcast", "45": "fog", "48": "icy fog", "51": "light drizzle", "53": "drizzle", "55": "heavy drizzle", "56": "freezing drizzle", "57": "freezing drizzle", "61": "light rain", "63": "rain", "65": "heavy rain", "66": "freezing rain", "67": "freezing rain", "71": "light snow", "73": "snow", "75": "heavy snow", "77": "snow grains", "80": "light showers", "81": "showers", "82": "heavy showers", "85": "snow showers", "86": "snow showers", "95": "thunderstorm", "96": "storm + hail", "99": "storm + hail" } },
+    fr: { clock: "horloge", weather: "météo", controls: "commandes", now: "maintenant", system: "système", vol: "vol", light: "lumière", display: "affichage", automatic: "automatique", manual: "manuel", alarm: "alarme", kernel: "noyau", load: "charge", up: "actif depuis", mem: "mém", disk: "disque", shell: "shell prêt", feels: "ressenti", wind: "vent", today: "aujourd'hui", offline: "hors ligne", none: "aucune", on: "activé", off: "désactivé", muted: "muet", torch: "lampe", dnd: "n.p.d.", sound: "son", wLocal: "Local", thTitle: "Thème", thToggle: "basculer le thème lanceur + shell", thNow: "thème actif", thNext: "ensuite", thRise: "lever du soleil", thSet: "coucher du soleil", thAuto: "auto", thDayPin: "toujours jour", thNightPin: "toujours nuit", thPlace: "lieu", thNoPlace: "aucun lieu", thCoordsPh: "lat, lon", thUseTz: "utiliser le fuseau", thBad: "coordonnées illisibles", thUp: "soleil levé", thDown: "soleil couché", thApply: "appliquer", thNote: "les heures viennent des coordonnées de votre fuseau ; tapez lat, lon pour forcer", thSearch: "chercher un thème", selfAd: "SERVEUR SUBNET", srvL: "serveur", devL: "dev", sysCpu: "CPU", sysSwap: "Échange", sysBat: "Batterie", sysChg: "charge", sysProcs: "processus", sysFree: "libre", sysVpnOn: "VPN actif", sysVpnOff: "VPN éteint", sysPingIn: "ping 1.1.1.1", sysPingWait: "ping…", aqTitle: "Qualité de l'air", aqGood: "Bonne", aqMod: "Modérée", aqSens: "Sensible", aqUnhealthy: "Mauvaise", aqVery: "Très mauvaise", aqHaz: "Dangereuse", aqAbove: "au-dessus des seuils OMS", aqAll: "Tous dans les limites OMS", aqPol: "POLLUANTS · µg/m³", aqOff: "pas de connexion", date: "date", settings: "réglages", week: "semaine", doy: "jour de l'année", left: "jours restants", zodiac: "zodiaque", counts: "compteurs semaine & année", seconds: "secondes", cities: "heures des villes", skyBox: "boîte ciel local", h24: "horloge 24 h", done: "Terminé", dateFull: "EEEE d MMMM yyyy", loc: "fr-FR", zod: ["Bélier", "Taureau", "Gémeaux", "Cancer", "Lion", "Vierge", "Balance", "Scorpion", "Sagittaire", "Capricorne", "Verseau", "Poissons"], wmo: { "0": "ciel dégagé", "1": "plutôt dégagé", "2": "partiellement nuageux", "3": "couvert", "45": "brouillard", "48": "brouillard givrant", "51": "légère bruine", "53": "bruine", "55": "bruine dense", "56": "bruine verglaçante légère", "57": "bruine verglaçante", "61": "pluie légère", "63": "pluie", "65": "pluie forte", "66": "pluie verglaçante légère", "67": "pluie verglaçante", "71": "neige légère", "73": "neige", "75": "neige forte", "77": "neige en grains", "80": "averses légères", "81": "averses", "82": "averses violentes", "85": "averses de neige", "86": "averses de neige", "95": "orage", "96": "orage et grêle", "99": "orage et grêle" } },
+    ja: { clock: "時計", weather: "天気", controls: "コントロール", now: "現在", system: "システム", vol: "音量", light: "明るさ", display: "表示", automatic: "自動", manual: "手動", alarm: "アラーム", kernel: "カーネル", load: "負荷", up: "稼働時間", mem: "メモリ", disk: "ディスク", shell: "シェル準備完了", feels: "体感", wind: "風", today: "今日", offline: "オフライン", none: "なし", on: "オン", off: "オフ", muted: "ミュート", torch: "ライト", dnd: "おやすみ", sound: "音", wLocal: "現在地", thTitle: "テーマ", thToggle: "ランチャーとシェルのテーマを切替", thNow: "現在のテーマ", thNext: "次", thRise: "日の出", thSet: "日の入り", thAuto: "自動", thDayPin: "常に昼", thNightPin: "常に夜", thPlace: "場所", thNoPlace: "場所なし", thCoordsPh: "緯度, 経度", thUseTz: "タイムゾーンを使う", thBad: "座標を解析できません", thUp: "太陽が出ている", thDown: "太陽が沈んでいる", thApply: "今すぐ適用", thNote: "太陽の時刻はタイムゾーンの座標から来ます。上書きするには緯度, 経度を入力", thSearch: "テーマを検索", selfAd: "サブネットサーバー", srvL: "サーバー", devL: "dev", sysCpu: "CPU", sysSwap: "スワップ", sysBat: "バッテリー", sysChg: "充電中", sysProcs: "プロセス", sysFree: "空き", sysVpnOn: "VPN オン", sysVpnOff: "VPN オフ", sysPingIn: "ping 1.1.1.1", sysPingWait: "ping中…", aqTitle: "空気の質", aqGood: "良い", aqMod: "普通", aqSens: "敏感な人向け", aqUnhealthy: "不健康", aqVery: "非常に不健康", aqHaz: "危険", aqAbove: "WHO基準超過", aqAll: "すべてWHO基準内", aqPol: "汚染物質 · µg/m³", aqOff: "接続なし", date: "日付", settings: "設定", week: "週", doy: "今年の日", left: "残りの日", zodiac: "星座", counts: "週と年のカウント", seconds: "秒", cities: "都市の時刻", skyBox: "地元の空", h24: "24時間表示", done: "完了", dateFull: "yyyy年M月d日（EEE）", loc: "ja-JP", zod: ["牡羊座", "牡牛座", "双子座", "蟹座", "獅子座", "乙女座", "天秤座", "蠍座", "射手座", "山羊座", "水瓶座", "魚座"], wmo: { "0": "快晴", "1": "おおむね晴れ", "2": "部分的に曇り", "3": "曇り", "45": "霧", "48": "霧氷", "51": "弱い霧雨", "53": "霧雨", "55": "濃い霧雨", "56": "弱い着氷性の霧雨", "57": "着氷性の霧雨", "61": "弱い雨", "63": "雨", "65": "大雨", "66": "弱い着氷性の雨", "67": "着氷性の雨", "71": "軽い雪", "73": "雪", "75": "大雪", "77": "雪の粒", "80": "弱い通り雨", "81": "通り雨", "82": "激しい通り雨", "85": "雪の通り雨", "86": "雪の通り雨", "95": "雷雨", "96": "雹を伴う雷雨", "99": "雹を伴う雷雨" } },
+    ko: { clock: "시계", weather: "날씨", controls: "제어", now: "지금", system: "시스템", vol: "볼륨", light: "밝기", display: "화면", automatic: "자동", manual: "수동", alarm: "알람", kernel: "커널", load: "로드", up: "가동 시간", mem: "메모리", disk: "디스크", shell: "셸 준비됨", feels: "체감", wind: "바람", today: "오늘", offline: "오프라인", none: "없음", on: "켜짐", off: "꺼짐", muted: "음소거", torch: "손전등", dnd: "방해금지", sound: "소리", wLocal: "내 위치", thTitle: "테마", thToggle: "런처 + 쉘 테마 전환", thNow: "활성 테마", thNext: "다음", thRise: "일출", thSet: "일몰", thAuto: "자동", thDayPin: "항상 낮", thNightPin: "항상 밤", thPlace: "장소", thNoPlace: "장소 없음", thCoordsPh: "위도, 경도", thUseTz: "시간대 사용", thBad: "좌표를 읽을 수 없음", thUp: "해가 떠 있음", thDown: "해가 져 있음", thApply: "지금 적용", thNote: "태양 시간은 시간대의 좌표에서 옵니다. 덮어쓰려면 위도, 경도를 입력하세요", thSearch: "테마 검색", selfAd: "서브넷 서버", srvL: "서버", devL: "dev", sysCpu: "CPU", sysSwap: "스왑", sysBat: "배터리", sysChg: "충전 중", sysProcs: "프로세스", sysFree: "여유", sysVpnOn: "VPN 켜짐", sysVpnOff: "VPN 꺼짐", sysPingIn: "ping 1.1.1.1", sysPingWait: "ping 중…", aqTitle: "대기 질", aqGood: "좋음", aqMod: "보통", aqSens: "민감군 주의", aqUnhealthy: "나쁨", aqVery: "매우 나쁨", aqHaz: "위험", aqAbove: "WHO 기준 초과", aqAll: "전부 WHO 기준 내", aqPol: "오염물질 · µg/m³", aqOff: "연결 없음", date: "날짜", settings: "설정", week: "주", doy: "올해의 날", left: "남은 날", zodiac: "별자리", counts: "주·연도 카운트", seconds: "초", cities: "도시 시간", skyBox: "로컬 하늘 상자", h24: "24시간 시계", done: "완료", dateFull: "yyyy년 M월 d일 EEEE", loc: "ko-KR", zod: ["양자리", "황소자리", "쌍둥이자리", "게자리", "사자자리", "처녀자리", "천칭자리", "전갈자리", "궁수자리", "염소자리", "물병자리", "물고기자리"], wmo: { "0": "맑음", "1": "대체로 맑음", "2": "부분적으로 흐림", "3": "흐림", "45": "안개", "48": "얼음 안개", "51": "가벼운 이슬비", "53": "이슬비", "55": "짙은 이슬비", "56": "가벼운 얼음 이슬비", "57": "얼음 이슬비", "61": "가벼운 비", "63": "비", "65": "폭우", "66": "가벼운 얼음 비", "67": "얼음 비", "71": "가벼운 눈", "73": "눈", "75": "폭설", "77": "눈알갱이", "80": "가벼운 소나기", "81": "소나기", "82": "격렬한 소나기", "85": "눈 소나기", "86": "눈 소나기", "95": "천둥번개", "96": "우박 동반 천둥번개", "99": "우박 동반 천둥번개" } }
+  }
+  let DL = contains(["en", "fr", "ja", "ko"], sl) ? sl : "en"
+  let T = get(texts, DL, texts.en)
+  let moonTexts = {
+    en: { title: "moon", phases: ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"], dayPrefix: "day ", daySuffix: "", litSuffix: "% lit", full: "full moon", new: "new moon", nextPrefix: "next ", todaySuffix: " today", inPrefix: " in ", daysSuffix: "d", localClock: "local clock" },
+    fr: { title: "lune", phases: ["Nouvelle lune", "Premier croissant", "Premier quartier", "Gibbeuse croissante", "Pleine lune", "Gibbeuse décroissante", "Dernier quartier", "Dernier croissant"], dayPrefix: "jour ", daySuffix: "", litSuffix: " % éclairée", full: "pleine lune", new: "nouvelle lune", nextPrefix: "", todaySuffix: " aujourd’hui", inPrefix: " dans ", daysSuffix: " j", localClock: "heure locale" },
+    ja: { title: "月", phases: ["新月", "三日月", "上弦の月", "十三夜", "満月", "寝待月", "下弦の月", "有明月"], dayPrefix: "月齢 ", daySuffix: "", litSuffix: "% 照明", full: "満月", new: "新月", nextPrefix: "次の", todaySuffix: "は今日", inPrefix: "まで", daysSuffix: "日", localClock: "現地時刻" },
+    ko: { title: "달", phases: ["삭", "초승달", "상현달", "차오르는 달", "보름달", "기우는 달", "하현달", "그믐달"], dayPrefix: "", daySuffix: "일째", litSuffix: "% 밝음", full: "보름달", new: "삭", nextPrefix: "다음 ", todaySuffix: " 오늘", inPrefix: " ", daysSuffix: "일 후", localClock: "현지 시각" }
+  }
+  let M = get(moonTexts, DL, moonTexts.en)
+
+
+  let ink = foreground
+  let faint = muted
+  let alert = thIsDark ? "#ff4b4b" : "#b71c1c"
+  let boxEdge = srv == "down" ? alert : ink
+  let highlight = srv == "down" ? alert : ink
+  let paper = background
+  let highlightText = srv == "down" ? "#ffffff" : paper
+  let headline = "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf"
+  let cyberF = "https://raw.githubusercontent.com/google/fonts/main/ofl/orbitron/Orbitron%5Bwght%5D.ttf"
+  let bodyB = "https://raw.githubusercontent.com/google/fonts/main/ofl/oldstandardtt/OldStandard-Bold.ttf"
+
+
+  let wcur = wx == null ? null : wx.current ?? null
+  let wPlace = wgeo == null ? "" : (wgeo.city ?? "") + ((wgeo.country_code ?? "") != "" ? ", " + wgeo.country_code : "")
+  let wPlaceN = wCity == "local" ? wPlace : wCity == "ny" ? "New York, US" : wCity == "paris" ? "Paris, FR" : wCity == "seoul" ? "Seoul, KR" : "Tokyo, JP"
+  let wHT = wx == null ? [] : (wx.hourly ?? {}).time ?? []
+  let wHIdx = wcur == null ? [] : range(len(wHT)).filter(i => sub(wHT[i], 0, 13) >= sub(wcur.time ?? "", 0, 13))
+  let ckHNow = num(fmtTime(now, "H", wTimeZone, T.loc)) + num(fmtTime(now, "m", wTimeZone, T.loc)) / 60
+  let clockFontSize = min(96, max(52, (screenWidth ?? 720) / (ck24 ? (ckDate ? 13 : 8) : (ckDate ? 16 : 10))))
+  let dateFontSize = min(96, max(56, (screenWidth ?? 720) / 10))
+  let moonAgeSec = (now - 947182440) % 2551443
+  let moonFraction = moonAgeSec / 2551443
+  let moonAngle = moonFraction * 2 * pi
+  let moonLit = (1 - cos(moonAngle)) / 2
+  let moonWaxing = moonFraction < 0.5
+  let moonDay = floor(moonAgeSec / 86400) + 1
+  let moonPhaseIndex = moonFraction < 0.0625 || moonFraction >= 0.9375 ? 0
+    : moonFraction < 0.1875 ? 1
+    : moonFraction < 0.3125 ? 2
+    : moonFraction < 0.4375 ? 3
+    : moonFraction < 0.5625 ? 4
+    : moonFraction < 0.6875 ? 5
+    : moonFraction < 0.8125 ? 6
+    : 7
+  let moonToFull = ((0.5 - moonFraction + 1) % 1) * 29.530588853
+  let moonToNew = ((1 - moonFraction) % 1) * 29.530588853
+  let moonNextFull = moonToFull <= moonToNew
+  let moonNextDays = min(moonToFull, moonToNew)
+  let moonNextToday = moonNextDays < 0.5
+  let moonNextName = moonNextFull ? M.full : M.new
+  let moonNext = "${M.nextPrefix}${moonNextName}${moonNextToday ? M.todaySuffix : M.inPrefix + round(moonNextDays) + M.daysSuffix}"
+  let aqCur = aq != null && aq.ok ? aq.out.current : null
+  let aqAqi = aqCur != null ? round(aqCur.us_aqi ?? 0) : null
+  let aqEu = aqCur != null ? round(aqCur.european_aqi ?? 0) : null
+  let aqCat = aqAqi == null ? "" : aqAqi <= 50 ? T.aqGood : aqAqi <= 100 ? T.aqMod : aqAqi <= 150 ? T.aqSens : aqAqi <= 200 ? T.aqUnhealthy : aqAqi <= 300 ? T.aqVery : T.aqHaz
+  let aqPols = aqCur == null ? [] : [{ label: "PM2.5", v: aqCur.pm2_5 ?? 0, lim: 15 }, { label: "PM10", v: aqCur.pm10 ?? 0, lim: 45 }, { label: "NO2", v: aqCur.nitrogen_dioxide ?? 0, lim: 25 }, { label: "SO2", v: aqCur.sulphur_dioxide ?? 0, lim: 40 }, { label: "O3", v: aqCur.ozone ?? 0, lim: 100 }, { label: "CO", v: aqCur.carbon_monoxide ?? 0, lim: 4000 }]
+  let aqOver = aqPols.filter(pp => pp.v > pp.lim)
+  let ssM = match(ssStyle ?? "", "theme[ ]*=[ ]*\"([^\"]+)\"")
+  let ssStyleTheme = ssM != null && len(ssM) > 0 ? ssM[0] : ""     // what ssStyle.toml says now
+
+  let ssThemeNames = ssThemes == null ? [] : unique(sort(lines(ssThemes).filter(l => endsWith(l, "/")).map(l => replace(l, "/", ""))))
+  // The app's own guess when nothing is chosen: a name that sounds light for the day theme,
+  // and for the night theme the first that doesn't. They are defaults; the screen ssSets them.
+  let ssLightWord = ["day", "light", "latte", "white", "dawn", "sun"]
+  let ssDayPick = ssDay != "" ? ssDay : "monochrome-light"
+  let ssNightPick = ssNight != "" ? ssNight : "monochrome-dark"
+
+  // The ssPlace, worked out here: the phone's own timezone, and the reference coordinates
+  // tzdata records for it (ISO 6709 in zone1970.tab, +/-DD[MM[SS]] and +/-DDD[MM[SS]],
+  // widths varying per ssZone). Typed coordinates win; a pair out of range, or a zero pair,
+  // is ignored rather than obeyed.
+  let ssMeq = match(ssLoc ?? "", "^([+-])([0-9]+)([+-])([0-9]+)$")
+  let ssZoneLat = ssMeq == null ? 0 : (ssMeq[0] == "-" ? -1 : 1) * (num(sub(ssMeq[1], 0, 2)) + num(sub(ssMeq[1], 2, 4)) / 60 + (len(ssMeq[1]) > 4 ? num(sub(ssMeq[1], 4, len(ssMeq[1]))) / 3600 : 0))
+  let ssZoneLon = ssMeq == null ? 0 : (ssMeq[2] == "-" ? -1 : 1) * (num(sub(ssMeq[3], 0, 3)) + num(sub(ssMeq[3], 3, 5)) / 60 + (len(ssMeq[3]) > 5 ? num(sub(ssMeq[3], 5, len(ssMeq[3]))) / 3600 : 0))
+  let ssOLat = ssCoords == "" ? 0 : num(trim(first(split(ssCoords, ","))))
+  let ssOLon = ssCoords == "" ? 0 : num(trim(last(split(ssCoords, ","))))
+  let ssTyped = ssCoords != "" && abs(ssOLat) <= 90 && abs(ssOLon) <= 180 && (ssOLat != 0 || ssOLon != 0)
+  let ssBad = ssCoords != "" && !ssTyped
+  let ssLat = ssTyped ? ssOLat : (ssMeq != null ? ssZoneLat : wLat)
+  let ssLon = ssTyped ? ssOLon : (ssMeq != null ? ssZoneLon : wLon)
+  let ssZone = ssSys == null ? "" : ssSys.timezone ?? ""
+  let ssReady = ssTyped || (ssMeq != null && (ssZoneLat != 0 || ssZoneLon != 0)) || wLat != null
+  let ssPlace = ssTyped ? "Manual Coordinates" : ssZone
+  let ssPlaceShort = ssTyped ? "latlon" : replace(last(split(ssZone, "/")), "_", " ")
+  let ssPlaceShow = ssPlaceShort != "" ? ssPlaceShort : wPlace
+
+  // The sun, worked out here too. The NOAA solar position algorithm, the one the desktop
+  // sunswitch app uses: no request, no key, nothing to go stale. Three days, because the
+  // ssPlace's local date is not the UTC date everywhere and only one of them brackets the
+  // moment. A day number is days since J2000 — `floor(t / 86400) - 10957` — and a day's
+  // ssrise and ssset come from its solar sstransit and the sun's hour angle there. OWL has no
+  // `asin` or `acos`, so both are written as `atan2` with the complementary leg.
+  let ssD = floor(now / 86400) - 10957
+  let ssD_m1 = ssD - 1
+  let ssd0_m1 = ssD_m1 - ssLon / 360
+  let ssanom_m1 = (357.5291 + 0.98560028 * ssd0_m1) % 360
+  let sscenter_m1 = 1.9148 * sin(rad(ssanom_m1)) + 0.02 * sin(rad(2 * ssanom_m1)) + 0.0003 * sin(rad(3 * ssanom_m1))
+  let ssecl_m1 = (ssanom_m1 + sscenter_m1 + 180 + 102.9372) % 360
+  let sstransit_m1 = 2451545 + ssd0_m1 + 0.0053 * sin(rad(ssanom_m1)) - 0.0069 * sin(rad(2 * ssecl_m1))
+  let sssinDecl_m1 = sin(rad(ssecl_m1)) * sin(rad(23.44))
+  let ssdecl_m1 = deg(atan2(sssinDecl_m1, sqrt(max(1 - sssinDecl_m1 * sssinDecl_m1, 0))))
+  let sscosH_m1 = (cos(rad(90.833)) - sin(rad(ssLat)) * sin(rad(ssdecl_m1))) / (cos(rad(ssLat)) * cos(rad(ssdecl_m1)))
+  let sshasEvent_m1 = sscosH_m1 > -1 && sscosH_m1 < 1
+  let h_m1 = sshasEvent_m1 ? deg(atan2(sqrt(max(1 - sscosH_m1 * sscosH_m1, 0)), sscosH_m1)) : 0
+  let ssrise_m1 = sshasEvent_m1 ? (sstransit_m1 - h_m1 / 360 - 2440587.5) * 86400 : null
+  let ssset_m1 = sshasEvent_m1 ? (sstransit_m1 + h_m1 / 360 - 2440587.5) * 86400 : null
+  let ssD_z = ssD
+  let ssd0_z = ssD_z - ssLon / 360
+  let ssanom_z = (357.5291 + 0.98560028 * ssd0_z) % 360
+  let sscenter_z = 1.9148 * sin(rad(ssanom_z)) + 0.02 * sin(rad(2 * ssanom_z)) + 0.0003 * sin(rad(3 * ssanom_z))
+  let ssecl_z = (ssanom_z + sscenter_z + 180 + 102.9372) % 360
+  let sstransit_z = 2451545 + ssd0_z + 0.0053 * sin(rad(ssanom_z)) - 0.0069 * sin(rad(2 * ssecl_z))
+  let sssinDecl_z = sin(rad(ssecl_z)) * sin(rad(23.44))
+  let ssdecl_z = deg(atan2(sssinDecl_z, sqrt(max(1 - sssinDecl_z * sssinDecl_z, 0))))
+  let sscosH_z = (cos(rad(90.833)) - sin(rad(ssLat)) * sin(rad(ssdecl_z))) / (cos(rad(ssLat)) * cos(rad(ssdecl_z)))
+  let sshasEvent_z = sscosH_z > -1 && sscosH_z < 1
+  let h_z = sshasEvent_z ? deg(atan2(sqrt(max(1 - sscosH_z * sscosH_z, 0)), sscosH_z)) : 0
+  let ssrise_z = sshasEvent_z ? (sstransit_z - h_z / 360 - 2440587.5) * 86400 : null
+  let ssset_z = sshasEvent_z ? (sstransit_z + h_z / 360 - 2440587.5) * 86400 : null
+  let ssD_p1 = ssD + 1
+  let ssd0_p1 = ssD_p1 - ssLon / 360
+  let ssanom_p1 = (357.5291 + 0.98560028 * ssd0_p1) % 360
+  let sscenter_p1 = 1.9148 * sin(rad(ssanom_p1)) + 0.02 * sin(rad(2 * ssanom_p1)) + 0.0003 * sin(rad(3 * ssanom_p1))
+  let ssecl_p1 = (ssanom_p1 + sscenter_p1 + 180 + 102.9372) % 360
+  let sstransit_p1 = 2451545 + ssd0_p1 + 0.0053 * sin(rad(ssanom_p1)) - 0.0069 * sin(rad(2 * ssecl_p1))
+  let sssinDecl_p1 = sin(rad(ssecl_p1)) * sin(rad(23.44))
+  let ssdecl_p1 = deg(atan2(sssinDecl_p1, sqrt(max(1 - sssinDecl_p1 * sssinDecl_p1, 0))))
+  let sscosH_p1 = (cos(rad(90.833)) - sin(rad(ssLat)) * sin(rad(ssdecl_p1))) / (cos(rad(ssLat)) * cos(rad(ssdecl_p1)))
+  let sshasEvent_p1 = sscosH_p1 > -1 && sscosH_p1 < 1
+  let h_p1 = sshasEvent_p1 ? deg(atan2(sqrt(max(1 - sscosH_p1 * sscosH_p1, 0)), sscosH_p1)) : 0
+  let ssrise_p1 = sshasEvent_p1 ? (sstransit_p1 - h_p1 / 360 - 2440587.5) * 86400 : null
+  let ssset_p1 = sshasEvent_p1 ? (sstransit_p1 + h_p1 / 360 - 2440587.5) * 86400 : null
+  // Which of the three owns the moment: the middle one, its hour angle wrapped.
+  let ssTransitEpoch = (sstransit_z - 2440587.5) * 86400
+  let ssHa = (now - ssTransitEpoch) / 3600 * 15
+  let ssSinAlt = sin(rad(ssLat)) * sin(rad(ssdecl_z)) + cos(rad(ssLat)) * cos(rad(ssdecl_z)) * cos(rad(ssHa))
+  let ssAlt = deg(atan2(ssSinAlt, sqrt(max(1 - ssSinAlt * ssSinAlt, 0))))
+  let ssUp = ssAlt > -0.833
+  // What to arm, oldest first, and the two the table names: the last ssrise behind us and the
+  // ssNext ssset ahead, which is the pair that describes the day the reader is in.
+  let ssEvents = [[ssrise_m1, 1], [ssset_m1, -1], [ssrise_z, 1], [ssset_z, -1], [ssrise_p1, 1], [ssset_p1, -1]].filter(e => e[0] != null)
+  let ssRises = ssEvents.filter(e => e[1] == 1)
+  let ssSets = ssEvents.filter(e => e[1] == -1)
+  let ssLastRise = last(ssRises.filter(e => e[0] <= now))[0] ?? (first(ssRises)[0] ?? null)
+  let ssNextSet = first(ssSets.filter(e => e[0] >= now))[0] ?? (last(ssSets)[0] ?? null)
+
+  // What the moment calls for: the sun's own height decides, so a moment either side of a
+  // ssrise or a ssset, and the polar day and night, all land right.
+  let ssWanted = ssMode == "day" ? ssDayPick : ssMode == "night" ? ssNightPick : ssUp ? ssDayPick : ssNightPick
+
+  // The ssQueue's ssNext filling: what the sun has coming, oldest first.
+  let ssAfter = max(now, ssLast)
+  let ssPlan = ssMode == "auto" ? ssEvents.filter(e => e[0] > ssAfter).sortBy(e => e[0]).take(14) : []
+
+  let ssNext = len(ssQueue) > 0 ? ssQueue[0][0] : 0
+  let ssNextIsDay = len(ssQueue) > 0 && ssQueue[0][1] == 1
+  let ssInNext = max(ssNext - now, 0)
+  // The table in the settings screen: what ssStyle.toml says now, the two times, the two
+  // ssThemes and what the ssNext armed switch brings. The separators are template text, not
+  // values: a value that is nothing but a literal loses its spaces.
+  let ssNextTheme = ssNextIsDay ? ssDayPick : ssNightPick
+  let ssNowThemeText = ssStyleTheme == "" ? "—" : ssStyleTheme
+  let ssNextThemeText = ssNext == 0 || ssNextTheme == "" ? "—" : ssNextTheme
+  let ssNextKindText = ssNext == 0 ? "—" : ssNextIsDay ? "day" : "night"
+  let ssNextWhenText = ssNext == 0 ? "—" : fmtTime(ssNext, "HH:mm")
+  let ssRiseText = ssLastRise == null ? "—" : fmtTime(ssLastRise, "HH:mm")
+  let ssSetText = ssNextSet == null ? "—" : fmtTime(ssNextSet, "HH:mm")
+  when ssMode == "auto" && ssReady && now > 0 && len(ssQueue) < 3 { ssQueue = ssPlan }
+  on ssLat { ssQueue = ssPlan }
+  on ssMode { ssQueue = ssPlan }
+
+  // The switch. It reads the head of the ssQueue itself, not a let, so it doesn't matter what
+  // the engine has recomputed by the time this runs. The theme goes into the command
+  // through sh(), as one quoted word; the file edit is the same shape as the Style menu's,
+  // setting the top-level theme and dropping a background the new theme doesn't have.
+  at ssNext {
+    ssLast = ssQueue[0][0]
+    run("f=$HOME/.config/omalauncher/style/style.toml; t=${sh(ssQueue[0][1] == 1 ? ssDayPick : ssNightPick)}; /usr/local/bin/omalauncher-theme-sync from $(case \"$t\" in *light*) echo light;; *) echo dark;; esac) launcher; [ -z \"$t\" ] && exit 0; c=$(awk -F'\"' '/^[ ]*theme[ ]*=/{print $2;exit}' \"$f\"); [ \"$c\" = \"$t\" ] && exit 0; b=$(awk -F'\"' '/^[ ]*background[ ]*=/{print $2;exit}' \"$f\"); k=1; if [ -n \"$b\" ]; then k=0; for d in \"$HOME/.config/omarchy/themes\" \"$HOME/.local/share/omarchy/themes\"; do [ -f \"$d/$t/backgrounds/$b\" ] && k=1; done; [ -f \"$HOME/.config/omarchy/backgrounds/$t/$b\" ] && k=1; fi; awk -v q='\"' -v t=\"$t\" -v k=\"$k\" '!s && /^[ ]*\\[/ {if (!d) {print \"theme = \" q t q; d=1} s=1} !s && /^[ ]*theme[ ]*=/ {if (!d) {print \"theme = \" q t q; d=1} next} !s && k == 0 && /^[ ]*background[ ]*=/ {next} {print} END {if (!d) print \"theme = \" q t q}' \"$f\" > \"$f.new\" && mv \"$f.new\" \"$f\"")
+    ssQueue = drop(ssQueue, 1)
+  }
+  on thm first {
+    if (value != null && value.dark != null && value.dark != thApplied) {
+      run(value.dark ? "/usr/local/bin/omalauncher-theme-sync dark" : "/usr/local/bin/omalauncher-theme-sync light")
+      thIsDark = value.dark
+      thApplied = value.dark
+    }
+  }
+
+  // The date details: weekday counts and the zodiac sign of the day.
+  let ckM = num(fmtTime(now, "M", wTimeZone, T.loc)) ?? 1
+  let ckD = num(fmtTime(now, "d", wTimeZone, T.loc)) ?? 1
+  let zodI = (ckM == 3 && ckD >= 21) || (ckM == 4 && ckD < 20) ? 0 : (ckM == 4 && ckD >= 20) || (ckM == 5 && ckD < 21) ? 1 : (ckM == 5 && ckD >= 21) || (ckM == 6 && ckD < 21) ? 2 : (ckM == 6 && ckD >= 21) || (ckM == 7 && ckD < 23) ? 3 : (ckM == 7 && ckD >= 23) || (ckM == 8 && ckD < 23) ? 4 : (ckM == 8 && ckD >= 23) || (ckM == 9 && ckD < 23) ? 5 : (ckM == 9 && ckD >= 23) || (ckM == 10 && ckD < 23) ? 6 : (ckM == 10 && ckD >= 23) || (ckM == 11 && ckD < 22) ? 7 : (ckM == 11 && ckD >= 22) || (ckM == 12 && ckD < 22) ? 8 : (ckM == 12 && ckD >= 22) || (ckM == 1 && ckD < 20) ? 9 : (ckM == 1 && ckD >= 20) || (ckM == 2 && ckD < 19) ? 10 : 11
+  let ckDoy = num(fmtTime(now, "DDD", wTimeZone, T.loc)) ?? 1
+  let ckY = num(fmtTime(now, "yyyy", wTimeZone, T.loc)) ?? 2026
+  let ckLeap = (ckY % 4 == 0 && ckY % 100 != 0) || ckY % 400 == 0
+  let ckLeft = (ckLeap ? 366 : 365) - ckDoy
+  let ckMonthDays = ckM == 2 ? (ckLeap ? 29 : 28) : contains([4, 6, 9, 11], ckM) ? 30 : 31
+  let ckYearOfCentury = ckY % 100 == 0 ? 100 : ckY % 100
+  let ckYearOfDecade = ckY % 10 + 1
+  let alivePrevMonth = ckM == 1 ? 12 : ckM - 1
+  let alivePrevYear = ckM == 1 ? ckY - 1 : ckY
+  let alivePrevLeap = (alivePrevYear % 4 == 0 && alivePrevYear % 100 != 0) || alivePrevYear % 400 == 0
+  let alivePrevMonthDays = alivePrevMonth == 2 ? (alivePrevLeap ? 29 : 28) : contains([4, 6, 9, 11], alivePrevMonth) ? 30 : 31
+  let aliveTotalMonths = max(0, (ckY - aliveYear) * 12 + ckM - aliveMonth - (ckD < aliveDay ? 1 : 0))
+  let aliveYears = floor(aliveTotalMonths / 12)
+  let aliveDecades = floor(aliveYears / 10)
+  let aliveYearsInDecade = aliveYears % 10
+  let aliveMonths = aliveTotalMonths % 12
+  let aliveDays = ckD >= aliveDay ? ckD - aliveDay : ckD + alivePrevMonthDays - aliveDay
+  let ckMinuteNow = num(fmtTime(now, "m", wTimeZone, T.loc)) ?? 0
+  let ckSecNow = num(fmtTime(now, "s", wTimeZone, T.loc)) ?? 0
+
+  // The local sky (from the sky widget): a gradient for the twelve hours
+  // around now, so the local-time pill sits on the color of the sky.
+  let ckRiseS = wx == null || wx.daily == null ? null : (wx.daily.sunrise ?? [])[0] ?? null
+  let ckSetS = wx == null || wx.daily == null ? null : (wx.daily.sunset ?? [])[0] ?? null
+  let ckRise = ckRiseS == null ? 7 : num(sub(ckRiseS, 11, 13)) + num(sub(ckRiseS, 14, 16)) / 60
+  let ckSetH = ckSetS == null ? 17 : num(sub(ckSetS, 11, 13)) + num(sub(ckSetS, 14, 16)) / 60
+  let ckDayLen = ckSetH - ckRise
+  let ckNoon = (ckRise + ckSetH) / 2
+  let ckSteps = 48
+  let ckHours = range(ckSteps + 1).map(i => (ckHNow - 6 + i * 12 / ckSteps + 48) % 24)
+  let ckElev = ckHours.map(h => h >= ckRise && h <= ckSetH ? sin(rad(180 * (h - ckRise) / ckDayLen)) : -sin(rad(180 * ((h - ckSetH + 24) % 24) / (24 - ckDayLen))))
+  let ckSkyBase = ckElev.map(e => e < -0.35 ? mix(#000000, #262626, (e + 1) / 0.65) : e < -0.12 ? mix(#262626, #595959, (e + 0.35) / 0.23) : e < 0.0 ? mix(#595959, #9a9a9a, (e + 0.12) / 0.12) : e < 0.12 ? mix(#9a9a9a, #c8c8c8, e / 0.12) : e < 0.35 ? mix(#c8c8c8, #e8e8e8, (e - 0.12) / 0.23) : mix(#e8e8e8, #ffffff, (e - 0.35) / 0.65))
+  let ckSkyCols = srv == "down" ? ckSkyBase.map((c, i) => ckElev[i] >= 0 ? mix(c, alert, 0.88) : c) : ckSkyBase
+  let ckENow = ckElev[int(ckSteps / 2)]
+  let ckInk = ckENow > 0 ? #111111 : #f5f5f5
+  let ckSkyAccent = srv == "down" ? (thIsDark ? "#ff8585" : "#8f1019") : ckInk
+  let ckSkyNow = ckSkyCols[int(ckSteps / 2)]
+  let ckInkStart = ckElev[0] > 0 ? #111111 : #f5f5f5
+  let ckInkEnd = ckElev[ckSteps] > 0 ? #111111 : #f5f5f5
+  let ckOffRise = (ckRise - ckHNow + 36) % 24 - 12
+  let ckOffSet = (ckSetH - ckHNow + 36) % 24 - 12
+  let ckOffNoon = (ckNoon - ckHNow + 36) % 24 - 12
+  let ckOffMidnight = (ckNoon + 12 - ckHNow + 36) % 24 - 12
+  let ckFmts = ["HH:mm", "h:mm a", "EEE HH:mm", "EEE h:mm a", "EEE d MMM · HH:mm", "EEE d MMM · h:mm a", "EEEE d MMMM", "yyyy-MM-dd HH:mm", "MMM d, yyyy · h:mm a"]
+
+  state endsAt = 0 persist
+  state pausedLeft = 0 persist
+  state lengthSec = 30 * 60 persist
+  state unitSec = false persist
+  state beepEvery = 60 persist
+  state buzzEvery = 60 persist
+  state flashEvery = 10 persist
+  state beepUnitSec = false persist
+  state buzzUnitSec = false persist
+  state flashUnitSec = false persist
+  state beepOn = true persist
+  state buzzOn = true persist
+  state flashOn = false persist
+  state alertOn = true persist
+  state warnOn = true persist
+  state repeatOn = false persist
+  state timerName = "timer" persist
+  state doneCount = 0 persist
+  state totalDoneSec = 0 persist
+  state lastMsg = "" persist
+  state beepAt = 0 persist
+  state buzzAt = 0 persist
+  state flashAt = 0 persist
+  state markAt = 0 persist
+  state torchOffAt = 0 persist
+  state flashCount = 0 persist
+
+  let beepUrl = "https://actions.google.com/sounds/v1/alarms/beep_short.ogg"
+  let running = endsAt > now
+  let active = endsAt > 0
+  let leftRaw = endsAt > 0 ? endsAt - now : pausedLeft > 0 ? pausedLeft : lengthSec
+  let left = max(leftRaw ?? lengthSec, 0)
+  let elapsed = clamp(lengthSec - left, 0, lengthSec)
+  let frac = lengthSec > 0 ? clamp(left / lengthSec, 0, 1) : 0
+  let clockText = left >= 3600 ? "${floor(left / 3600)}:${pad(floor(left % 3600 / 60), 2, "0")}:${pad(left % 60, 2, "0")}" : "${pad(floor(left / 60), 2, "0")}:${pad(left % 60, 2, "0")}"
+  let status = running ? "ends ${fmtTime(endsAt, "HH:mm")} · ${fmtDuration(elapsed)} gone${repeatOn ? " · repeats" : ""} — time flies" : pausedLeft > 0 ? "paused · ${fmtDuration(left)} left${repeatOn ? " · repeats" : ""}" : lastMsg != "" ? lastMsg : "ready · ${fmtDuration(lengthSec)}"
+  let beepShort = beepOn && beepEvery > 0 ? (beepEvery % 60 == 0 ? "${floor(beepEvery / 60)}m" : "${beepEvery}s") : "off"
+  let buzzShort = buzzOn && buzzEvery > 0 ? (buzzEvery % 60 == 0 ? "${floor(buzzEvery / 60)}m" : "${buzzEvery}s") : "off"
+  let flashShort = flashOn && flashEvery > 0 ? (flashEvery % 60 == 0 ? "${floor(flashEvery / 60)}m" : "${flashEvery}s") : "off"
+  let summary = "beep ${beepShort} · buzz ${buzzShort} · flash ${flashShort}"
+  let nextText = running ? "next · beep ${beepOn && beepAt > 0 ? fmtDuration(max(beepAt - now, 0)) : "off"} · buzz ${buzzOn && buzzAt > 0 ? fmtDuration(max(buzzAt - now, 0)) : "off"} · flash ${flashOn && flashAt > 0 ? fmtDuration(max(flashAt - now, 0)) : "off"}" : "ready · ${fmtDuration(lengthSec)}"
+  let btnLabel = running ? "pause" : pausedLeft > 0 ? "resume" : "start"
+
+  // The end of a run: everything fires once, then it repeats or stops.
+  at endsAt {
+    if endsAt > 0 {
+      let s = endsAt
+      doneCount = doneCount + 1
+      totalDoneSec = totalDoneSec + lengthSec
+      if beepOn { sound(beepUrl) }
+      if buzzOn { haptic("strong") }
+      if flashOn && flashEvery > 0 { torch(true); torchOffAt = s + 1 }
+      if alertOn { notify("${timerName} done", "${fmtDuration(lengthSec)} are up — time flies") }
+      if repeatOn {
+        lastMsg = "time's up — repeating · ${doneCount} done"
+        endsAt = s + lengthSec
+        beepAt = beepEvery > 0 ? s + beepEvery : 0
+        buzzAt = buzzEvery > 0 ? s + buzzEvery : 0
+        flashAt = flashOn && flashEvery > 0 ? s + flashEvery : 0
+        let m5 = s + 300
+        let w1 = warnOn && lengthSec > 60 ? s + lengthSec - 60 : 0
+        let nxt = w1 > s && w1 < m5 ? w1 : m5
+        markAt = nxt < s + lengthSec ? nxt : 0
+      } else {
+        lastMsg = "time's up — ${fmtDuration(lengthSec)} done"
+        endsAt = 0
+        beepAt = 0
+        buzzAt = 0
+        flashAt = 0
+        markAt = 0
+      }
+    }
+  }
+
+  // A notification every 5 minutes gone, and at 1 minute left.
+  at markAt {
+    if markAt > 0 && markAt < endsAt {
+      let mm = markAt
+      if alertOn { notify(timerName, "${fmtDuration(max(endsAt - mm, 0))} left — time flies") }
+      let m5 = mm + 300
+      let w1 = warnOn && endsAt - 60 > mm ? endsAt - 60 : 0
+      let nxt = w1 > mm && w1 < m5 ? w1 : m5
+      markAt = nxt < endsAt ? nxt : 0
+    } else {
+      markAt = 0
+    }
+  }
+
+  // Each alert runs on its own schedule, even while the page is off screen.
+  at beepAt {
+    if beepAt > 0 && beepAt < endsAt && beepEvery > 0 {
+      if beepOn { sound(beepUrl) }
+      let n = beepAt + beepEvery
+      beepAt = n < endsAt ? n : 0
+    } else {
+      beepAt = 0
+    }
+  }
+
+  at buzzAt {
+    if buzzAt > 0 && buzzAt < endsAt && buzzEvery > 0 {
+      if buzzOn { haptic("medium") }
+      let n = buzzAt + buzzEvery
+      buzzAt = n < endsAt ? n : 0
+    } else {
+      buzzAt = 0
+    }
+  }
+
+  at flashAt {
+    if flashAt > 0 && flashAt < endsAt && flashEvery > 0 && flashOn {
+      torch(true)
+      torchOffAt = flashAt + 1
+      flashCount = flashCount + 1
+      let n = flashAt + flashEvery
+      flashAt = n < endsAt ? n : 0
+    } else {
+      flashAt = 0
+    }
+  }
+
+  at torchOffAt {
+    if torchOffAt > 0 {
+      torch(false)
+      torchOffAt = 0
+    }
+  }
+
+  // One TUI meter: a label, ten cells and the percentage.
+  component Meter(label, pct, tint = accent) {
+    Row {
+      fill: width
+      align: center
+      gap: 4
+      Text { text: label; font: mono; color: faint; width: 52 }
+      Text { text: join(map(range(10), i => i < round((pct ?? 0) / 10) ? "█" : "·"), ""); font: mono; color: tint; weight: 1 }
+      Text { text: pct == null ? "?" : "${round(pct)}%"; font: mono; color: tint; width: 44; align: end }
+    }
+  }
+
+    component AqScale(aqi) {
+    Canvas {
+      fill: width
+      height: 12
+      rect(0, 0, width, 12, fill: alpha(ink, 0.12), radius: 6)
+      rect(0, 0, width * 0.167, 12, fill: alpha(ink, 0.2))
+      rect(width * 0.167, 0, width * 0.167, 12, fill: alpha(ink, 0.35))
+      rect(width * 0.334, 0, width * 0.166, 12, fill: alpha(ink, 0.5))
+      rect(width * 0.5, 0, width * 0.167, 12, fill: alpha(ink, 0.65))
+      rect(width * 0.667, 0, width * 0.333, 12, fill: alpha(ink, 0.8))
+      rect(max(0, min(width * min(aqi, 300) / 300 - 1.5, width - 3)), 0, 3, 12, fill: alert)
+    }
+  }
+
+  component AqPol(label, v, lim) {
+    Column {
+      weight: 1
+      height: 76
+      gap: 1
+      align: center
+      justify: start
+      padding: [3, 2]
+      border: 0.5
+      borderColor: boxEdge
+      radius: 10
+      Text { text: label; font: mono; style: small; color: faint; maxLines: 1 }
+      Text { text: "${round(v)}"; font: bodyB; fontSize: 15; color: v > lim ? alert : ink; maxLines: 1 }
+      Text { text: "/ ${lim}"; font: mono; style: small; color: faint; maxLines: 1 }
+      if v > lim {
+        Text { text: T.aqAbove; font: mono; style: small; color: alert; maxLines: 1 }
+      }
+    }
+  }
+
+  component SysMini(label, pct, sub) {
+    Column {
+      weight: 1
+      gap: 1
+      align: center
+      padding: [3, 2]
+      border: 0.5
+      borderColor: boxEdge
+      radius: 10
+      Text { text: "${round(pct ?? 0)}%"; font: bodyB; fontSize: 17; color: ink; maxLines: 1 }
+      Text { text: label; font: mono; style: small; color: faint; maxLines: 1 }
+      Text { text: sub; font: mono; style: small; color: faint; maxLines: 1 }
+    }
+  }
+
+component Heading(title) {
+    Text { text: upper(title); font: bodyB; fontSize: 13; letterSpacing: 2; color: ink }
+  }
+
+  component Toggle(name, on, sub, act) {
+    Row {
+      weight: 1
+      gap: 3
+      align: center
+      padding: [0, 1]
+      onTap: {
+        haptic()
+        if act == "torch" {
+          torch("toggle")
+        } else if act == "dnd" {
+          dnd("toggle")
+        } else {
+          volume("toggle")
+        }
+      }
+      Text { text: on ? "[●]" : "[○]"; font: mono; color: on ? ink : faint }
+      Column {
+        gap: 0
+        weight: 1
+        Text { text: name; font: mono; color: on ? ink : faint; maxLines: 1 }
+        Text { text: sub; font: mono; style: small; color: faint; maxLines: 1 }
+      }
+    }
+  }
+
+  component Dial(fr, label, live) {
+    Box {
+      size: 112
+      align: center
+      Ring { size: 112; thickness: 8; value: fr; color: live ? accent : muted; animate value: tween(900ms, "linear") }
+      Text { text: label; style: title; align: center }
+    }
+  }
+
+  component Preset(v, label) {
+    Button {
+      text: label
+      color: lengthSec == v ? #ff0000 : muted
+      onTap: { lengthSec = v; endsAt = 0; pausedLeft = 0; beepAt = 0; buzzAt = 0; flashAt = 0; markAt = 0; lastMsg = "${label} set" }
+    }
+  }
+
+  component UnitBtn(isSec, label) {
+    Button {
+      text: label
+      color: unitSec == isSec ? #ff0000 : muted
+      onTap: { unitSec = isSec; haptic("light") }
+    }
+  }
+
+  component TmToggle(which, lit, label) {
+    Text {
+      spans: [lit ? "● " : "○ ", label]
+      style: small
+      color: lit ? #ff0000 : muted
+      padding: [8, 4]
+      radius: 3 * corners
+      background: lit ? alpha(#ff0000, 0.15) : alpha(muted, 0.15)
+      onTap: {
+        haptic("light")
+        if which == "beep" { beepOn = !beepOn }
+        if which == "buzz" { buzzOn = !buzzOn }
+        if which == "alert" { alertOn = !alertOn }
+        if which == "warn" { warnOn = !warnOn }
+        if which == "repeat" { repeatOn = !repeatOn }
+        if which == "flash" {
+          flashOn = !flashOn
+          if !flashOn { torch(false); torchOffAt = 0; flashAt = 0 } else if endsAt > now && flashEvery > 0 { flashAt = now + flashEvery }
+        }
+      }
+    }
+  }
+
+  component EveryBtn(which, v, label) {
+    Button {
+      text: label
+      color: (which == "beep" ? beepEvery : which == "buzz" ? buzzEvery : flashEvery) == v ? #ff0000 : muted
+      onTap: {
+        haptic("light")
+        if which == "beep" { beepEvery = v; beepAt = v > 0 && endsAt > now ? now + v : 0 }
+        if which == "buzz" { buzzEvery = v; buzzAt = v > 0 && endsAt > now ? now + v : 0 }
+        if which == "flash" { flashEvery = v; flashAt = v > 0 && flashOn && endsAt > now ? now + v : 0 }
+      }
+    }
+  }
+
+  component EveryUnit(which, isSec, label) {
+    Button {
+      text: label
+      color: (which == "beep" ? beepUnitSec : which == "buzz" ? buzzUnitSec : flashUnitSec) == isSec ? #ff0000 : muted
+      onTap: {
+        if which == "beep" { beepUnitSec = isSec }
+        if which == "buzz" { buzzUnitSec = isSec }
+        if which == "flash" { flashUnitSec = isSec }
+      }
+    }
+  }
+
+  component EveryEditor(which, unit, cur) {
+    Column {
+      gap: 3
+      Row {
+        gap: 3
+        EveryUnit { which: which; isSec: false; label: "min" }
+        EveryUnit { which: which; isSec: true; label: "sec" }
+        Text { text: cur > 0 ? "every ${fmtDuration(cur)}" : "off"; style: small; color: muted }
+      }
+      Flow {
+        gap: 6
+        EveryBtn { which: which; v: 0; label: "off" }
+        for p in unit ? [5, 10, 15, 20, 30, 45, 60, 90, 120] : [60, 300, 600, 900, 1800, 3600] {
+          EveryBtn { which: which; v: p; label: unit ? "${p}s" : "${floor(p / 60)}m" }
+        }
+      }
+      Input {
+        placeholder: unit ? "custom seconds" : "custom minutes"
+        clear: true
+        onSubmit: {
+          let raw = clamp(int(value), 0, unit ? 3600 : 120)
+          let vv = raw * (unit ? 1 : 60)
+          if which == "beep" { beepEvery = vv; beepAt = vv > 0 && endsAt > now ? now + vv : 0 }
+          if which == "buzz" { buzzEvery = vv; buzzAt = vv > 0 && endsAt > now ? now + vv : 0 }
+          if which == "flash" { flashEvery = vv; flashAt = vv > 0 && flashOn && endsAt > now ? now + vv : 0 }
+        }
+      }
+    }
+  }
+
+  component Channel(which, title, unit, cur, lit) {
+    Column {
+      gap: 4
+      Row {
+        gap: 4
+        Text { text: title; style: label; color: muted; weight: 1 }
+        TmToggle { which: which; lit: lit; label: which }
+        Button {
+          text: "test"
+          color: muted
+          onTap: {
+            if which == "beep" { sound(beepUrl) }
+            if which == "buzz" { haptic("strong") }
+            if which == "flash" { torch(true); torchOffAt = now + 1 }
+          }
+        }
+      }
+      if which != "flash" || flashOn {
+        EveryEditor { which: which; unit: unit; cur: cur }
+      }
+    }
+  }
+
+  component ControlBtns() {
+    Row {
+      gap: 3
+      Button {
+        text: btnLabel
+        onTap: {
+          if running {
+            pausedLeft = left
+            endsAt = 0
+            beepAt = 0
+            buzzAt = 0
+            flashAt = 0
+            markAt = 0
+          } else if pausedLeft > 0 {
+            let r = pausedLeft
+            let el = max(lengthSec - r, 0)
+            endsAt = now + r
+            pausedLeft = 0
+            beepAt = beepEvery > 0 ? now + beepEvery : 0
+            buzzAt = buzzEvery > 0 ? now + buzzEvery : 0
+            flashAt = flashOn && flashEvery > 0 ? now + flashEvery : 0
+            let m5 = now + (300 - el % 300)
+            let w1 = warnOn && r > 60 ? now + r - 60 : 0
+            let nxt = w1 > now && w1 < m5 ? w1 : m5
+            markAt = nxt < now + r ? nxt : 0
+          } else {
+            endsAt = now + lengthSec
+            beepAt = beepEvery > 0 ? now + beepEvery : 0
+            buzzAt = buzzEvery > 0 ? now + buzzEvery : 0
+            flashAt = flashOn && flashEvery > 0 ? now + flashEvery : 0
+            let m5 = now + 300
+            let w1 = warnOn && lengthSec > 60 ? now + lengthSec - 60 : 0
+            let nxt = w1 > now && w1 < m5 ? w1 : m5
+            markAt = nxt < now + lengthSec ? nxt : 0
+          }
+        }
+      }
+      Button {
+        text: repeatOn ? "repeat on" : "repeat"
+        color: repeatOn ? #ff0000 : muted
+        onTap: {
+          if repeatOn {
+            repeatOn = false
+          } else {
+            repeatOn = true
+            if !running {
+              endsAt = now + lengthSec
+              pausedLeft = 0
+              beepAt = beepEvery > 0 ? now + beepEvery : 0
+              buzzAt = buzzEvery > 0 ? now + buzzEvery : 0
+              flashAt = flashOn && flashEvery > 0 ? now + flashEvery : 0
+              let m5 = now + 300
+              let w1 = warnOn && lengthSec > 60 ? now + lengthSec - 60 : 0
+              let nxt = w1 > now && w1 < m5 ? w1 : m5
+              markAt = nxt < now + lengthSec ? nxt : 0
+            }
+          }
+        }
+      }
+      Button {
+        text: "reset"
+        color: muted
+        onTap: { endsAt = 0; pausedLeft = 0; beepAt = 0; buzzAt = 0; flashAt = 0; markAt = 0; torch(false); torchOffAt = 0; repeatOn = false; lastMsg = "ready · ${fmtDuration(lengthSec)}" }
+      }
+    }
+  }
+
+  component DurationControls() {
+    Column {
+      gap: 4
+      Text { text: "duration"; style: label; color: muted }
+      Row {
+        gap: 3
+        UnitBtn { isSec: false; label: "min" }
+        UnitBtn { isSec: true; label: "sec" }
+      }
+      Flow {
+        gap: 6
+        for p in unitSec ? [5, 10, 15, 20, 30, 45, 60, 90, 120] : [60, 300, 600, 900, 1500, 1800, 2700, 3600, 5400, 7200] {
+          Preset { v: p; label: unitSec ? "${p}s" : "${floor(p / 60)}m" }
+        }
+      }
+      Input {
+        placeholder: unitSec ? "custom seconds, e.g. 45" : "custom minutes, e.g. 90"
+        clear: true
+        onSubmit: {
+          if unitSec {
+            let s = clamp(int(value), 1, 3600)
+            if s > 0 { lengthSec = s; endsAt = 0; pausedLeft = 0; beepAt = 0; buzzAt = 0; flashAt = 0; markAt = 0; lastMsg = "${s}s set" }
+          } else {
+            let mm = clamp(int(value), 1, 480)
+            if mm > 0 { lengthSec = mm * 60; endsAt = 0; pausedLeft = 0; beepAt = 0; buzzAt = 0; flashAt = 0; markAt = 0; lastMsg = "${mm} min set" }
+          }
+        }
+      }
+      Row {
+        gap: 3
+        Button { text: unitSec ? "-1s" : "-1m"; color: muted; onTap: { if !active { lengthSec = clamp(lengthSec - (unitSec ? 1 : 60), unitSec ? 1 : 60, unitSec ? 3600 : 28800); lastMsg = "" } } }
+        Button { text: unitSec ? "+1s" : "+1m"; color: muted; onTap: { if !active { lengthSec = clamp(lengthSec + (unitSec ? 1 : 60), unitSec ? 1 : 60, unitSec ? 3600 : 28800); lastMsg = "" } } }
+      }
+    }
+  }
+
+  component AlertControls() {
+    Column {
+      gap: 4
+      Text { text: "notifications and repeat"; style: label; color: muted }
+      Flow {
+        gap: 6
+        TmToggle { which: "alert"; lit: alertOn; label: "notify 5m+" }
+        TmToggle { which: "warn"; lit: warnOn; label: "warn at 1m left" }
+        TmToggle { which: "repeat"; lit: repeatOn; label: "repeat" }
+      }
+    }
+  }
+
+  component ServerDownBanner() {
+    if srv == "down" {
+      Text { text: "!!! SERVER DOWN !!!"; font: mono; fontSize: 16; fontWeight: 900; letterSpacing: 2; color: "#ffffff"; background: boxEdge; border: 1; borderColor: boxEdge; radius: 10; padding: [12, 6]; align: center; fill: width; maxLines: 1 }
+    }
+  }
+
+  Column {
+    fill: true
+    gap: 3
+    padding: [3, 3]
+    scroll: true
+
+    ServerDownBanner { }
+    Row {
+      fill: width
+      align: center
+      gap: 3
+      Text { text: "Subnet Info Deck"; font: headline; fontSize: 19; fontWeight: 900; color: ink; weight: 1 }
+      Text { text: "⚙"; font: mono; fontSize: 13; color: faint; border: 0.5; borderColor: boxEdge; radius: 10; padding: [7, 2]; maxLines: 1; onTap: ckSet = true }
+    }
+
+    // Date, time, and planet state share one box.
+    Column {
+      fill: width
+      gap: 2
+      padding: [2, 2]
+      border: 0.5
+      borderColor: boxEdge
+      radius: 10
+      Row {
+        fill: width
+        align: center
+        Spacer { weight: 1 }
+        Popup {
+          visible: tmPop
+          onDismiss: tmPop = false
+          Column {
+            fill: width
+            gap: 5
+            padding: [5, 4]
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            background: paper
+              Column {
+                gap: 3
+                Row {
+                  gap: 5
+                  align: center
+                  Dial { fr: frac; label: clockText; live: running }
+                  Column {
+                    gap: 3
+                    weight: 1
+                    justify: center
+                    Row {
+                      gap: 4
+                      Text { text: timerName; style: label; color: muted }
+                      Text { text: status; style: small; color: running ? foreground : muted; weight: 1; align: end }
+                    }
+                    Progress { value: elapsed; max: lengthSec; color: running ? accent : muted; animate value: tween(900ms, "linear") }
+                    Row {
+                      gap: 3
+                      ControlBtns { }
+                      Spacer { weight: 1 }
+                      Button { text: "⛶ settings"; onTap: tmSet = true }
+                    }
+                    Flow {
+                      gap: 6
+                      for p in unitSec ? [10, 20, 30, 45, 60, 90] : [60, 300, 600, 900, 1800, 3600] {
+                        Preset { v: p; label: unitSec ? "${p}s" : "${floor(p / 60)}m" }
+                      }
+                    }
+                  }
+                }
+                Row {
+                  gap: 3
+                  TmToggle { which: "beep"; lit: beepOn; label: "beep" }
+                  TmToggle { which: "buzz"; lit: buzzOn; label: "buzz" }
+                  TmToggle { which: "flash"; lit: flashOn; label: "flash" }
+                  TmToggle { which: "alert"; lit: alertOn; label: "notify" }
+                  TmToggle { which: "repeat"; lit: repeatOn; label: "repeat" }
+                  Spacer { weight: 1 }
+                  Text { text: summary; style: small; color: muted }
+                }
+              }
+          }
+        }
+        Popup {
+          visible: tmSet
+          onDismiss: tmSet = false
+          Column {
+            fill: width
+            gap: 5
+            padding: 6
+            scroll: true
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            background: paper
+                  Text { text: clockText; style: huge; align: center }
+                  Text { text: status; style: body; color: muted; align: center }
+                  Text { text: nextText; style: small; color: muted; align: center }
+                  Progress { value: elapsed; max: lengthSec; color: running ? accent : muted }
+                  Row {
+                    gap: 3
+                    justify: center
+                    ControlBtns { }
+                  }
+                  Text { text: "completed ${doneCount} · ${fmtDuration(totalDoneSec)} focused · ${flashCount} flashes — time flies"; style: small; color: muted; align: center }
+                  Column {
+                    gap: 4
+                    Text { text: "name"; style: label; color: muted }
+                    Input {
+                      placeholder: "timer name, e.g. focus"
+                      clear: true
+                      onSubmit: { let n = trim(value); if len(n) > 0 { timerName = n } }
+                    }
+                  }
+                  DurationControls { }
+                  Channel { which: "beep"; title: "beep"; unit: beepUnitSec; cur: beepEvery; lit: beepOn }
+                  Channel { which: "buzz"; title: "vibration"; unit: buzzUnitSec; cur: buzzEvery; lit: buzzOn }
+                  Channel { which: "flash"; title: "flashlight"; unit: flashUnitSec; cur: flashEvery; lit: flashOn }
+                  AlertControls { }
+                  Row {
+                    gap: 3
+                    Text { text: "nothing yet?"; style: small; color: muted }
+                    Button { text: "sound settings"; color: muted; onTap: settings("sound") }
+                    Button { text: "volume"; color: muted; onTap: settings("volume") }
+                  }
+                  Text {
+                    text: "Each alert has its own interval, in minutes or seconds: pick a preset or type one (off turns it off). The flashlight turns the torch on for a second at each interval, and once at the end. A beep from a timer trigger only sounds while this screen is open; vibration follows Android's touch feedback setting; the flashlight and notifications reach you with the screen off."
+                    style: small
+                    color: muted
+                    maxLines: 10
+                  }
+                  Button { text: "close"; onTap: tmSet = false }
+          }
+        }
+      }
+      // Time on the left, date on the right, with the selected city's sky below.
+      Column {
+        fill: width
+        gap: 2
+        padding: [2, 2]
+        Row {
+          fill: width
+          gap: 3
+          if ckDate {
+            Column {
+              weight: 1
+              height: ckZod ? 226 : 168
+              gap: 3
+              align: center
+              justify: center
+              padding: [4, 3]
+              border: 1
+              borderColor: boxEdge
+              radius: 12
+              background: alpha(ink, 0.04)
+              Row {
+                fill: width
+                align: center
+                Text { text: fmtTime(now, "MMMM", wTimeZone, T.loc); font: headline; fontSize: 15; fontWeight: 900; color: ink; weight: 1; maxLines: 1 }
+                Text { text: fmtTime(now, "yyyy", wTimeZone, T.loc); font: mono; style: small; color: faint; maxLines: 1 }
+              }
+              Row {
+                fill: width
+                align: center
+                gap: 4
+                Text { text: fmtTime(now, "d", wTimeZone, T.loc); font: headline; fontSize: dateFontSize; fontWeight: 900; color: ink; fill: width; weight: 1; align: center; maxLines: 1 }
+                Column {
+                  weight: 1
+                  gap: 2
+                  align: start
+                  Text { text: fmtTime(now, "EEEE", wTimeZone, T.loc); font: bodyB; fontSize: 15; color: ink; maxLines: 1 }
+                  Text { text: fmtTime(now, "yyyy-MM-dd", wTimeZone, T.loc); font: mono; style: small; color: faint; maxLines: 1 }
+                }
+              }
+              Text { text: "MONTH OF YEAR"; font: mono; fontSize: 8; color: faint; align: center; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                for m in range(1, 13) {
+                  Box { weight: 1; height: 4; background: m <= ckM ? highlight : alpha(ink, 0.16); radius: 2 }
+                }
+              }
+              if ckZod {
+                Spacer { weight: 1 }
+                Box {
+                  fill: width
+                  height: 72
+                  padding: [2, 2]
+                  background: ink
+                  border: srv == "down" ? 2 : 1
+                  borderColor: boxEdge
+                  radius: 12
+                  clip: true
+                  Canvas {
+                    fill: true
+                    let zodiacAccent = srv == "down" ? alert : accent
+                    let stars = [[0.64, 0.28], [0.74, 0.42], [0.82, 0.2], [0.9, 0.36], [0.96, 0.18]]
+                    rect(0, 0, width, height, fill: linear(0, 0, width, 0, [mix(#090b12, zodiacAccent, srv == "down" ? 0.24 : 0.1), #080a0f]), radius: 10)
+                    for i in range(len(stars) - 1) {
+                      line(stars[i][0] * width, stars[i][1] * height, stars[i + 1][0] * width, stars[i + 1][1] * height, stroke: alpha(zodiacAccent, 0.55), width: 0.8)
+                    }
+                    for p in stars {
+                      circle(p[0] * width, p[1] * height, 1.2, fill: zodiacAccent)
+                    }
+                    text(get(["♈", "♉", "♊", "♋", "♌", "♍", "♎", "♏", "♐", "♑", "♒", "♓"], zodI, ""), width * 0.12, height / 2, size: 30, align: center, color: srv == "down" ? #ffffff : accent)
+                    text(upper(T.zodiac), width * 0.24, height * 0.34, size: 8, align: start, color: faint, font: mono, letterSpacing: 2)
+                    text(get(T.zod, zodI, ""), width * 0.24, height * 0.69, size: 18, align: start, color: ink, font: headline, fontWeight: 900)
+                    text(fmtTime(now, "EEE · MMM d", wTimeZone, T.loc), width * 0.97, height / 2, size: 10, align: end, color: faint, font: mono)
+                  }
+                }
+              }
+            }
+          }
+          Column {
+            weight: 1
+            height: ckDate && ckZod ? 226 : 168
+            gap: 3
+            align: center
+            justify: center
+            padding: [4, 3]
+            border: 1
+            borderColor: boxEdge
+            radius: 12
+            background: alpha(ink, 0.04)
+            Row {
+              fill: width
+              align: center
+              gap: 2
+              Text { text: wCity == "local" ? T.wLocal : wPlaceN; font: mono; style: small; color: faint; weight: 1; maxLines: 1 }
+              Text { text: ck24 ? "24H" : "12H"; font: mono; style: small; color: ink; border: 0.5; borderColor: boxEdge; radius: 8; padding: [5, 2]; maxLines: 1 }
+            }
+            Row {
+              fill: width
+              align: bottom
+              gap: 3
+              Text { text: fmtTime(now, ck24 ? "HH:mm" : "h:mm a", wTimeZone, T.loc); font: headline; fontSize: clockFontSize; fontWeight: 900; color: ink; fill: width; weight: 1; align: center; onTap: tmPop = true }
+              if ckSec { Text { text: fmtTime(now, "ss", wTimeZone, T.loc); font: mono; fontSize: 16; color: faint; border: 0.5; borderColor: boxEdge; radius: 8; padding: [5, 2] } }
+            }
+            Text { text: fmtTime(now, "EEEE", wTimeZone, T.loc); font: bodyB; fontSize: 12; color: faint; maxLines: 1 }
+            Text { text: "HOUR OF DAY"; font: mono; fontSize: 8; color: faint; align: center; maxLines: 1 }
+            Row {
+              fill: width
+              gap: 1
+              for h in range(24) {
+                Box { weight: 1; height: 4; background: h < ckHNow ? highlight : alpha(ink, 0.16); radius: 2 }
+              }
+            }
+            if endsAt > 0 || pausedLeft > 0 {
+              Text { text: "⏱ ${clockText}"; font: bodyB; fontSize: 16; color: alert; maxLines: 1 }
+            }
+          }
+        }
+        if ckDate {
+          Row {
+            fill: width
+            height: 36
+            gap: 6
+            align: center
+            padding: [3, 4]
+            border: 1
+            borderColor: boxEdge
+            radius: 10
+            Text { text: T.sysBat; font: mono; style: small; color: faint }
+            Text { text: bat == null ? "—" : "${bat.level}%${bat.charging ? " ⚡" : ""}"; font: bodyB; fontSize: 16; color: bat != null && bat.level <= 20 ? alert : ink }
+            Row {
+              weight: 1
+              fill: width
+              gap: 1
+              for b in range(10) {
+                Box { weight: 1; height: 6; background: bat != null && b * 10 < bat.level ? (bat.level <= 20 ? alert : highlight) : alpha(ink, 0.16); radius: 3 }
+              }
+            }
+          }
+        }
+        if ckDate && ckCnt {
+          Row {
+            fill: width
+            gap: 3
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "CENTURY"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "YEARS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckYearOfCentury}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${100 - ckYearOfCentury}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "DECADE"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "YEARS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckYearOfDecade}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${10 - ckYearOfDecade}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "YEAR"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "DAYS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckDoy}"; font: bodyB; fontSize: 15; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckLeft}"; font: bodyB; fontSize: 15; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "MONTH"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "DAYS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckD}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckMonthDays - ckD}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "DAY"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "HOURS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${floor(ckHNow)}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${24 - floor(ckHNow)}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "HOUR"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "MINUTES"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckMinuteNow}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${60 - ckMinuteNow}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+            Column {
+              weight: 1
+              gap: 2
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: "SECOND"; font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "SECONDS"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
+              Row {
+                fill: width
+                gap: 1
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${ckSecNow}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "DONE"; font: mono; style: small; color: faint; maxLines: 1 } }
+                Column { weight: 1; height: 48; gap: 1; align: center; justify: center; Text { text: "${60 - ckSecNow}"; font: bodyB; fontSize: 18; color: ink; maxLines: 1 }; Text { text: "LEFT"; font: mono; style: small; color: faint; maxLines: 1 } }
+              }
+            }
+          }
+        }
+        if ckDate {
+          Column {
+            fill: width
+            gap: 3
+            Column {
+              fill: width
+              gap: 3
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Row {
+                fill: width
+                gap: 3
+                Text { text: "${aliveName} ALIVE FOR"; font: mono; style: small; color: faint; weight: 1; maxLines: 1 }
+                Text { text: "${aliveDay < 10 ? "0" : ""}${aliveDay} / ${aliveMonth < 10 ? "0" : ""}${aliveMonth} / ${aliveYear}"; font: mono; style: small; color: faint; maxLines: 1 }
+                Button {
+                  text: "SET"
+                  onTap: {
+                    aliveNameDraft = aliveName
+                    aliveDayDraft = str(aliveDay)
+                    aliveMonthDraft = str(aliveMonth)
+                    aliveYearDraft = str(aliveYear)
+                    aliveError = ""
+                    alivePop = true
+                  }
+                }
+              }
+              Row {
+                fill: width
+                gap: 3
+                Column {
+                  weight: 1
+                  height: 58
+                  gap: 1
+                  align: center
+                  justify: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
+                  Text { text: "${aliveDecades}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
+                  Text { text: "DECADES"; font: mono; style: small; color: faint; maxLines: 1 }
+                }
+                Column {
+                  weight: 1
+                  height: 58
+                  gap: 1
+                  align: center
+                  justify: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
+                  Text { text: "${aliveYearsInDecade}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
+                  Text { text: "YEARS"; font: mono; style: small; color: faint; maxLines: 1 }
+                }
+                Column {
+                  weight: 1
+                  height: 58
+                  gap: 1
+                  align: center
+                  justify: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
+                  Text { text: "${aliveMonths}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
+                  Text { text: "MONTHS"; font: mono; style: small; color: faint; maxLines: 1 }
+                }
+                Column {
+                  weight: 1
+                  height: 58
+                  gap: 1
+                  align: center
+                  justify: center
+                  padding: [2, 2]
+                  border: 0.5
+                  borderColor: boxEdge
+                  radius: 8
+                  Text { text: "${aliveDays}"; font: headline; fontSize: 24; fontWeight: 900; color: ink; fill: width; align: center; maxLines: 1 }
+                  Text { text: "DAYS"; font: mono; style: small; color: faint; maxLines: 1 }
+                }
+              }
+            }
+            Column {
+              fill: width
+              gap: 3
+              padding: [3, 3]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Row {
+                fill: width
+                gap: 3
+                Text { text: "MEMENTO MORI"; font: mono; style: small; color: faint; weight: 1; maxLines: 1 }
+                Button { text: "MANAGE"; onTap: { moriIntervalDraft = str(moriIntervalMin); moriError = ""; moriPop = true } }
+              }
+              if currentMoriQuote != null {
+                Text { text: "“${currentMoriQuote.text}”"; font: bodyB; fontSize: 13; color: ink }
+                Row {
+                  fill: width
+                  gap: 3
+                  Text { text: currentMoriQuote.author; font: mono; style: small; color: faint; maxLines: 1 }
+                  Text { text: currentMoriQuote.source; font: mono; fontSize: 8; color: faint; weight: 1; maxLines: 2 }
+                }
+                Row {
+                  fill: width
+                  gap: 3
+                  Text { text: moriPinnedId == "" ? "RANDOM · ${moriIntervalMin} MIN" : "PINNED"; font: mono; fontSize: 8; color: faint; weight: 1; maxLines: 1 }
+                  Button {
+                    text: "NEXT"
+                    onTap: {
+                      moriPinnedId = ""
+                      if len(moriQuotes) > 1 {
+                        let oldQuoteIndex = moriQuoteIndex % len(moriQuotes)
+                        let nextQuoteIndex = random(len(moriQuotes) - 1)
+                        moriQuoteIndex = nextQuoteIndex >= oldQuoteIndex ? nextQuoteIndex + 1 : nextQuoteIndex
+                      }
+                      moriNextAt = now + moriIntervalMin * 60
+                    }
+                  }
+                }
+              } else {
+                Text { text: "No quotes yet. Add one in MANAGE."; font: bodyB; fontSize: 13; color: faint }
+              }
+            }
+          }
+        }
+      }
+      if ckSky {
+        Box {
+          fill: width
+          height: 64
+          padding: [2, 2]
+          background: ink
+          border: srv == "down" ? 2 : 0.5
+          borderColor: boxEdge
+          radius: 12
+          clip: true
+          onTap: { haptic(); thPop = true; run("f=$HOME/.config/omalauncher/style/style.toml; t=${sh(ckENow > 0 ? ssDayPick : ssNightPick)}; /usr/local/bin/omalauncher-theme-sync from $(case \"$t\" in *light*) echo light;; *) echo dark;; esac) launcher; [ -z \"$t\" ] && exit 0; c=$(awk -F'\"' '/^[ ]*theme[ ]*=/{print $2;exit}' \"$f\"); [ \"$c\" = \"$t\" ] && exit 0; b=$(awk -F'\"' '/^[ ]*background[ ]*=/{print $2;exit}' \"$f\"); k=1; if [ -n \"$b\" ]; then k=0; for d in \"$HOME/.config/omarchy/themes\" \"$HOME/.local/share/omarchy/themes\"; do [ -f \"$d/$t/backgrounds/$b\" ] && k=1; done; [ -f \"$HOME/.config/omarchy/backgrounds/$t/$b\" ] && k=1; fi; awk -v q='\"' -v t=\"$t\" -v k=\"$k\" '!s && /^[ ]*\\[/ {if (!d) {print \"theme = \" q t q; d=1} s=1} !s && /^[ ]*theme[ ]*=/ {if (!d) {print \"theme = \" q t q; d=1} next} !s && k == 0 && /^[ ]*background[ ]*=/ {next} {print} END {if (!d) print \"theme = \" q t q}' \"$f\" > \"$f.new\" && mv \"$f.new\" \"$f\"") }
+          Canvas {
+            fill: true
+            let px = width / 12
+            rect(0, 0, width, height, fill: linear(0, 0, width, 0, ckSkyCols), radius: 10)
+            let slot0 = floor((now - 6 * 3600) / 1200)
+            for k in range(40) {
+              let s = slot0 + k
+              let d = ((s * 1200 + 600) - now) / 3600
+              let hh = (ckHNow + d + 48) % 24
+              let e = hh >= ckRise && hh <= ckSetH ? 1 : -sin(rad(180 * ((hh - ckSetH + 24) % 24) / (24 - ckDayLen)))
+              let r1 = abs(sin(s * 12.9898) * 43758.5453) % 1
+              let r2 = abs(sin(s * 78.233) * 12543.123) % 1
+              let a = clamp((-e - 0.15) * 2.5, 0, 1)
+              if a > 0 && d > -6 && d < 6 {
+                circle((6 * px + (d - 0.12 + r2 * 0.24) * px), 4 + r1 * (height - 8), 0.6 + r2 * 0.8, fill: alpha(ckSkyAccent, a * (0.45 + r1 * 0.55)))
+              }
+            }
+            if ckOffNoon > -7 && ckOffNoon < 7 {
+              circle((6 * px + ckOffNoon * px), height / 2, height * 0.9, fill: radial((6 * px + ckOffNoon * px), height / 2, height * 0.9, [alpha(ckSkyAccent, 0.55), alpha(ckSkyAccent, 0)]))
+              circle((6 * px + ckOffNoon * px), height / 2, height * 0.16, fill: srv == "down" ? alert : #e8e8e8)
+            }
+            if ckOffMidnight > -7 && ckOffMidnight < 7 {
+              circle((6 * px + ckOffMidnight * px), height / 2, height * 0.14, fill: srv == "down" ? ckSkyAccent : #f5f5f5)
+              circle((6 * px + ckOffMidnight * px) + -height * 0.06, height / 2 - height * 0.04, height * 0.12, fill: srv == "down" ? mix(#262626, alert, 0.45) : mix(#000000, #262626, 0.3))
+            }
+            for p in [[ckOffRise, ckRise, "↑"], [ckOffSet, ckSetH, "↓"]] {
+              let x = 6 * px + p[0] * px
+              if p[0] > -5.6 && p[0] < 5.6 {
+                line((6 * px + p[0] * px), height - 10, (6 * px + p[0] * px), height, stroke: alpha(ckSkyAccent, 0.8), width: 1)
+                text("${p[2]}${pad(int(floor(p[1])), 2, "0")}:${pad(int(round((p[1] - floor(p[1])) * 60) % 60), 2, "0")}", x, height - 17, size: 10, align: center, color: alpha(ckSkyAccent, 0.9))
+              }
+            }
+            line(6 * px, 0, 6 * px, height, stroke: alpha(ckSkyAccent, 0.65), width: 1.5)
+            text("-6h", 16, 12, size: 9, align: center, color: alpha(srv == "down" ? ckSkyAccent : ckInkStart, 0.8))
+            text("+6h", width - 16, 12, size: 9, align: center, color: alpha(srv == "down" ? ckSkyAccent : ckInkEnd, 0.8))
+          }
+        }
+      }
+      if ckCities {
+        Row {
+          fill: width
+          gap: 2
+          for z in [{id: "local", city: T.wLocal, lang: "", zone: null, loc: T.loc}, {id: "ny", city: "New York", lang: "English", zone: "America/New_York", loc: "en-US"}, {id: "paris", city: "Paris", lang: "Français", zone: "Europe/Paris", loc: "fr-FR"}, {id: "seoul", city: "Seoul", lang: "한국어", zone: "Asia/Seoul", loc: "ko-KR"}, {id: "tokyo", city: "Tokyo", lang: "日本語", zone: "Asia/Tokyo", loc: "ja-JP"}] {
+            Column {
+              weight: 1
+              height: 48
+              gap: 1
+              align: center
+              justify: center
+              padding: [2, 2]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              background: wCity == z.id ? highlight : transparent
+              onTap: wCity = z.id
+              Text { text: z.city; font: mono; fontSize: 10; color: wCity == z.id ? highlightText : faint; maxLines: 1 }
+              Text { text: fmtTime(now, "EEE HH:mm", z.zone, z.loc); font: bodyB; fontSize: 12; color: wCity == z.id ? highlightText : ink; maxLines: 1 }
+              if z.lang != "" { Text { text: z.lang; font: mono; fontSize: 8; color: wCity == z.id ? highlightText : faint; maxLines: 1 } }
+            }
+          }
+        }
+      }
+      Popup {
+        visible: ckSet
+        onDismiss: ckSet = false
+        Column {
+          fill: width
+          gap: 3
+          padding: [5, 4]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          background: paper
+          Text { text: "⚙ ${T.settings}"; font: headline; fontWeight: 900; fontSize: 17; color: ink; align: center; fill: width }
+        Text { text: "${ckDate ? "❦ " : ""}${T.date}}"; font: mono; fontSize: 12; color: ckDate ? highlightText : ink; background: ckDate ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckDate = !ckDate }
+        Text { text: "${ckZod ? "❦ " : ""}${T.zodiac}}"; font: mono; fontSize: 12; color: ckZod ? highlightText : ink; background: ckZod ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckZod = !ckZod }
+        Text { text: "${ckCnt ? "❦ " : ""}${T.counts}}"; font: mono; fontSize: 12; color: ckCnt ? highlightText : ink; background: ckCnt ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckCnt = !ckCnt }
+        Text { text: "${ckSec ? "❦ " : ""}${T.seconds}}"; font: mono; fontSize: 12; color: ckSec ? highlightText : ink; background: ckSec ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckSec = !ckSec }
+        Text { text: "${ckCities ? "❦ " : ""}${T.cities}}"; font: mono; fontSize: 12; color: ckCities ? highlightText : ink; background: ckCities ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckCities = !ckCities }
+        Text { text: "${ckSky ? "❦ " : ""}${T.skyBox}}"; font: mono; fontSize: 12; color: ckSky ? highlightText : ink; background: ckSky ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckSky = !ckSky }
+        Text { text: "${ck24 ? "❦ " : ""}${T.h24}}"; font: mono; fontSize: 12; color: ck24 ? highlightText : ink; background: ck24 ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ck24 = !ck24 }
+          Text { text: "❦  ${T.thTitle}"; font: mono; fontSize: 12; color: ink; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: { ckSet = false; thPop = true } }
+          Text { text: T.done; font: mono; fontSize: 12; color: highlightText; background: highlight; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: ckSet = false }
+        }
+      }
+      Popup {
+        visible: alivePop
+        onDismiss: alivePop = false
+        Column {
+          fill: width
+          gap: 4
+          padding: [5, 4]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          background: paper
+          Text { text: "ALIVE FOR SETUP"; font: headline; fontWeight: 900; fontSize: 17; color: ink; align: center; fill: width }
+          Text { text: "NAME"; font: mono; style: small; color: faint }
+          Input { text: aliveNameDraft; placeholder: "ARCHITECT"; onChange: aliveNameDraft = value }
+          Text { text: "BIRTH DATE · DD / MM / YYYY"; font: mono; style: small; color: faint }
+          Row {
+            fill: width
+            gap: 3
+            Input { text: aliveDayDraft; placeholder: "DD"; onChange: aliveDayDraft = value; weight: 1 }
+            Input { text: aliveMonthDraft; placeholder: "MM"; onChange: aliveMonthDraft = value; weight: 1 }
+            Input { text: aliveYearDraft; placeholder: "YYYY"; onChange: aliveYearDraft = value; weight: 2 }
+          }
+          if aliveError != "" {
+            Text { text: aliveError; font: mono; style: small; color: alert; maxLines: 2 }
+          }
+          Row {
+            fill: width
+            gap: 3
+            Button { text: "CANCEL"; weight: 1; onTap: alivePop = false }
+            Button {
+              text: "SAVE"
+              weight: 1
+              onTap: {
+                let birthDayValue = num(aliveDayDraft, 0)
+                let birthMonthValue = num(aliveMonthDraft, 0)
+                let birthYearValue = num(aliveYearDraft, 0)
+                let birthLeap = (birthYearValue % 4 == 0 && birthYearValue % 100 != 0) || birthYearValue % 400 == 0
+                let birthMonthDays = birthMonthValue == 2 ? (birthLeap ? 29 : 28) : contains([4, 6, 9, 11], birthMonthValue) ? 30 : 31
+                let notFuture = birthYearValue < ckY || (birthYearValue == ckY && (birthMonthValue < ckM || (birthMonthValue == ckM && birthDayValue <= ckD)))
+                let validDate = birthDayValue == floor(birthDayValue) && birthMonthValue == floor(birthMonthValue) && birthYearValue == floor(birthYearValue) && birthDayValue >= 1 && birthDayValue <= birthMonthDays && birthMonthValue >= 1 && birthMonthValue <= 12 && birthYearValue >= 1 && notFuture
+                let birthNameValue = trim(aliveNameDraft)
+                if validDate && birthNameValue != "" {
+                  aliveDay = birthDayValue
+                  aliveMonth = birthMonthValue
+                  aliveYear = birthYearValue
+                  aliveName = birthNameValue
+                  aliveError = ""
+                  alivePop = false
+                } else {
+                  aliveError = birthNameValue == "" ? "Enter a name and a valid past date" : "Enter a valid past date"
+                }
+              }
+            }
+          }
+        }
+      }
+      Popup {
+        visible: moriPop
+        onDismiss: moriPop = false
+        Column {
+          fill: width
+          height: 520
+          scroll: true
+          gap: 4
+          padding: [5, 4]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          background: paper
+          Text { text: "MEMENTO MORI · QUOTE MANAGER"; font: headline; fontWeight: 900; fontSize: 16; color: ink; align: center; fill: width }
+          Text { text: "Pin one quote to keep it on screen. Otherwise a random quote appears at the set interval."; font: mono; style: small; color: faint }
+          Column {
+            height: 210
+            scroll: true
+            gap: 3
+            if len(moriQuotes) == 0 {
+              Text { text: "No quotes yet."; font: mono; style: small; color: faint }
+            }
+            for q, i in moriQuotes key q.id {
+              Column {
+                fill: width
+                gap: 2
+                padding: [3, 3]
+                border: 0.5
+                borderColor: boxEdge
+                radius: 8
+                Row {
+                  fill: width
+                  gap: 3
+                  align: top
+                  Column {
+                    weight: 1
+                    gap: 1
+                    Text { text: "“${q.text}”"; font: bodyB; fontSize: 12; color: ink }
+                    Text { text: q.author; font: mono; style: small; color: faint }
+                    Text { text: q.source; font: mono; fontSize: 8; color: faint }
+                  }
+                  Column {
+                    gap: 2
+                    Row {
+                      gap: 2
+                      Button {
+                        text: moriPinnedId == q.id ? "UNPIN" : "PIN"
+                        onTap: {
+                          if moriPinnedId == q.id {
+                            moriPinnedId = ""
+                          } else {
+                            moriPinnedId = q.id
+                            moriQuoteIndex = i
+                          }
+                        }
+                      }
+                      Button {
+                        text: "DEL"
+                        onTap: {
+                          if moriPinnedId == q.id { moriPinnedId = "" }
+                          moriQuotes = remove(moriQuotes, i)
+                          if len(moriQuotes) == 0 {
+                            moriQuoteIndex = 0
+                          } else if moriQuoteIndex >= len(moriQuotes) {
+                            moriQuoteIndex = len(moriQuotes) - 1
+                          }
+                        }
+                      }
+                    }
+                    Row {
+                      gap: 2
+                      if i > 0 {
+                        Button {
+                          text: "↑"
+                          onTap: {
+                            let currentQuote = moriQuotes[i]
+                            let previousQuote = moriQuotes[i - 1]
+                            moriQuotes = set(moriQuotes, i, previousQuote)
+                            moriQuotes = set(moriQuotes, i - 1, currentQuote)
+                          }
+                        }
+                      }
+                      if i < len(moriQuotes) - 1 {
+                        Button {
+                          text: "↓"
+                          onTap: {
+                            let currentQuote = moriQuotes[i]
+                            let nextQuote = moriQuotes[i + 1]
+                            moriQuotes = set(moriQuotes, i, nextQuote)
+                            moriQuotes = set(moriQuotes, i + 1, currentQuote)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+          Text { text: "ROTATE RANDOMLY · MINUTES"; font: mono; style: small; color: faint }
+          Row {
+            fill: width
+            gap: 3
+            Input { text: moriIntervalDraft; placeholder: "15"; onChange: moriIntervalDraft = value; weight: 1 }
+            Button {
+              text: "SAVE INTERVAL"
+              onTap: {
+                let intervalValue = num(moriIntervalDraft, 0)
+                if intervalValue == floor(intervalValue) && intervalValue >= 1 && intervalValue <= 1440 {
+                  moriIntervalMin = intervalValue
+                  moriNextAt = now + intervalValue * 60
+                  moriError = ""
+                } else {
+                  moriError = "Use whole minutes from 1 to 1440"
+                }
+              }
+            }
+          }
+          Text { text: "ADD A QUOTE"; font: mono; style: small; color: faint }
+          Input { text: moriTextDraft; placeholder: "Quote"; lines: 3; onChange: moriTextDraft = value }
+          Row {
+            fill: width
+            gap: 3
+            Input { text: moriAuthorDraft; placeholder: "Philosopher"; onChange: moriAuthorDraft = value; weight: 1 }
+            Input { text: moriSourceDraft; placeholder: "Work / section / translation"; onChange: moriSourceDraft = value; weight: 1 }
+          }
+          if moriError != "" { Text { text: moriError; font: mono; style: small; color: alert; maxLines: 2 } }
+          Row {
+            fill: width
+            gap: 3
+            Button {
+              text: "ADD QUOTE"
+              weight: 1
+              onTap: {
+                let newText = trim(moriTextDraft)
+                let newAuthor = trim(moriAuthorDraft)
+                let newSource = trim(moriSourceDraft)
+                if newText != "" && newAuthor != "" && newSource != "" {
+                  let newQuoteId = "custom-${moriNextId}"
+                  moriNextId = moriNextId + 1
+                  moriQuotes = moriQuotes + [{id: newQuoteId, text: newText, author: newAuthor, source: newSource}]
+                  moriTextDraft = ""
+                  moriAuthorDraft = ""
+                  moriSourceDraft = ""
+                  moriError = ""
+                } else {
+                  moriError = "Enter the quote, philosopher, and source"
+                }
+              }
+            }
+            Button { text: "DONE"; weight: 1; onTap: moriPop = false }
+          }
+        }
+      }
+
+    // Weather (Open-Meteo, like the weather-net widget)
+    Column {
+      fill: width
+      gap: 2
+      padding: [2, 2]
+      // Weather, forecasts, and air quality follow the selected place above.
+      Row {
+        fill: width
+        gap: 3
+        Column {
+          weight: 1.35
+          height: 128
+          gap: 2
+          justify: center
+          padding: [4, 3]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          if wcur != null {
+            Row {
+              fill: width
+              gap: 3
+              Column {
+                weight: 1
+                height: 112
+                gap: 1
+                align: center
+                justify: center
+                Text { text: "${round(wcur.temperature_2m)}°"; font: headline; fontSize: 44; fontWeight: 900; color: ink; maxLines: 1 }
+                Text { text: get(T.wmo, str(wcur.weather_code), "····"); font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+              }
+              Column {
+                weight: 1.4
+                height: 112
+                gap: 2
+                align: start
+                justify: center
+                Text { text: wPlaceN; font: mono; style: small; color: faint; fill: width; maxLines: 1 }
+                Text { text: "${T.feels} ${round(wcur.apparent_temperature)}°"; font: mono; style: small; color: ink; maxLines: 1 }
+                Text { text: "${T.wind} ${round(wcur.wind_speed_10m)} km/h"; font: mono; style: small; color: ink; maxLines: 1 }
+                Text { text: "${round(wcur.relative_humidity_2m)}%"; font: mono; style: small; color: ink; maxLines: 1 }
+              }
+            }
+          } else {
+            Text { text: wx == null ? "…" : T.offline; font: headline; fontSize: 22; fontWeight: 900; color: ink; align: center; fill: width }
+          }
+        }
+        Row {
+          weight: 1
+          fill: width
+          height: 128
+          gap: 4
+          align: center
+          padding: [4, 3]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          Box {
+            width: 104
+            height: 104
+            Canvas {
+              fill: true
+              let cx = width / 2
+              let cy = height / 2
+              let r = width / 2 - 3
+              let moonBase = ckSkyNow
+              let moonHighlight = mix(moonBase, #ffffff, 0.24)
+              let moonEdge = mix(moonBase, #000000, 0.28)
+              let moonDetail = ckENow >= 0 ? (srv == "down" ? #650b10 : #222222) : (srv == "down" ? alert : #f5f5f5)
+              circle(cx, cy, r, fill: radial(cx - r * 0.25, cy - r * 0.3, r * 1.5, [moonHighlight, moonBase, moonEdge]))
+              for p in [[-0.34, -0.28, 0.13], [0.3, -0.31, 0.1], [0.22, 0.27, 0.17], [-0.18, 0.39, 0.08], [0.02, -0.02, 0.07]] {
+                circle(cx + r * p[0], cy + r * p[1], r * p[2], fill: alpha(moonDetail, 0.2))
+                circle(cx + r * p[0], cy + r * p[1], r * p[2], stroke: alpha(moonDetail, 0.35), width: 0.8)
+              }
+              let s = moonWaxing ? 1 : -1
+              let c = cos(moonAngle)
+              let angles = range(-18, 19).map(i => i * 5)
+              let sa = angles.map(a => sin(rad(a)))
+              let ca = angles.map(a => cos(rad(a)))
+              let opp = angles.map((a, i) => [cx - s * r * ca[i], cy + r * sa[i]])
+              let term = angles.map((a, i) => [cx + s * r * c * ca[i], cy + r * sa[i]])
+              let shade = srv == "down" ? mix(#202126, alert, 0.3) : #202126
+              path(moonWaxing ? flatten([term, reverse(opp)]) : flatten([opp, reverse(term)]), closed: true, fill: shade)
+              circle(cx, cy, r - 0.5, stroke: boxEdge, width: 1)
+            }
+          }
+          Column {
+            weight: 1
+            gap: 2
+            Text { text: M.phases[moonPhaseIndex]; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 2 }
+            Text { text: "${M.dayPrefix}${moonDay}${M.daySuffix} · ${fixed(moonLit * 100, 2)}${M.litSuffix}"; font: mono; style: small; color: faint }
+            Text { text: moonNext; font: mono; style: small; color: faint; maxLines: 2 }
+            Text { text: "${wPlaceN} · ${fmtTime(now, "HH:mm", wTimeZone, T.loc)}"; font: mono; style: small; color: faint; maxLines: 1 }
+          }
+        }
+      }
+      if wcur != null {
+        Row {
+          fill: width
+          gap: 3
+          for i in take(wHIdx, 8) {
+            Column {
+              weight: 1
+              height: 72
+              gap: 1
+              align: center
+              justify: center
+              padding: [3, 2]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: sub(wHT[i], 11, 16); font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "${round(wx.hourly.temperature_2m[i])}°"; font: bodyB; fontSize: 14; color: ink; maxLines: 1 }
+              Text { text: get(T.wmo, str(wx.hourly.weather_code[i]), "····"); font: mono; style: small; color: faint; maxLines: 1 }
+              if (wx.hourly.precipitation_probability[i] ?? 0) >= 20 {
+                Text { text: "${round(wx.hourly.precipitation_probability[i])}%"; font: mono; style: small; color: ink; maxLines: 1 }
+              }
+            }
+          }
+        }
+        Row {
+          fill: width
+          gap: 3
+          for i in range(5) {
+            Column {
+              weight: 1
+              height: 72
+              gap: 1
+              align: center
+              justify: center
+              padding: [3, 2]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              Text { text: i == 0 ? T.today : lower(fmtTime(now + 86400 * i, "EEE", wTimeZone, T.loc)); font: mono; style: small; color: ink; maxLines: 1 }
+              Text { text: get(T.wmo, str(wx.daily.weather_code[i]), "····"); font: mono; style: small; color: faint; maxLines: 1 }
+              Text { text: "${round(wx.daily.temperature_2m_max[i])}°/${round(wx.daily.temperature_2m_min[i])}°"; font: bodyB; fontSize: 12; color: ink; maxLines: 1 }
+              if (wx.daily.precipitation_probability_max[i] ?? 0) >= 20 {
+                Text { text: "${round(wx.daily.precipitation_probability_max[i])}%"; font: mono; style: small; color: alert; maxLines: 1 }
+              }
+            }
+          }
+        }
+      }
+      // The air where the weather is: the same figures as the air widget, in ink only.
+      Column {
+        fill: width
+        gap: 2
+        padding: [2, 2]
+        border: 0.5
+        borderColor: boxEdge
+        radius: 10
+        if aqCur != null {
+          Column {
+            fill: width
+            gap: 2
+            Row {
+              fill: width
+              align: bottom
+              gap: 4
+              Text { text: "${aqAqi}"; font: headline; fontSize: 44; fontWeight: 900; color: ink; maxLines: 1 }
+              Column {
+                weight: 1
+                gap: 1
+                Text { text: "${T.aqTitle}: ${aqCat}"; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+                Text { text: "US AQI · EU ${aqEu}"; font: mono; style: small; color: faint; maxLines: 1 }
+                Text { text: len(aqOver) > 0 ? "${aqOver[0].label} ${round(aqOver[0].v)} ${T.aqAbove}" : T.aqAll; font: mono; style: small; color: len(aqOver) > 0 ? alert : faint; maxLines: 1 }
+              }
+            }
+            AqScale { aqi: aqAqi }
+            Text { text: T.aqPol; font: mono; style: small; color: faint }
+            Row {
+              fill: width
+              gap: 3
+              for pp in aqPols {
+                AqPol { label: pp.label; v: pp.v; lim: pp.lim }
+              }
+            }
+          }
+        } else {
+          Text { text: "${T.aqTitle}: ${aq == null ? "…" : T.aqOff}"; font: mono; style: small; color: faint }
+        }
+      }
+
+    }
+    }
+    // System details follow the selected-location weather and sky.
+    Column {
+      fill: width
+      gap: 2
+      padding: [2, 2]
+      border: 0.5
+      borderColor: boxEdge
+      radius: 10
+      Column {
+        fill: width
+        gap: 2
+        border: 0.5
+        borderColor: boxEdge
+        radius: 10
+        padding: [3, 2]
+        Text { text: T.selfAd; font: cyberF; fontSize: 13; fontWeight: 900; letterSpacing: 3; color: srv == "up" ? accent : alert; align: center }
+        Text { text: "SUBNET"; font: cyberF; fontSize: 22; letterSpacing: 3; color: ink; align: center; maxLines: 1 }
+        Row {
+          fill: width
+          align: center
+          gap: 3
+          Text { text: "monitor"; font: mono; style: small; color: faint; maxLines: 1 }
+          Text { text: sysTarget == "local" ? "local server" : sysTarget; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          Text { text: "▾"; font: mono; style: small; color: ink; border: 0.5; borderColor: boxEdge; radius: 8; padding: [6, 3]; onTap: sysPick = !sysPick }
+          Popup {
+            position: above
+            visible: sysPick
+            onDismiss: sysPick = false
+            Column {
+              width: 240
+              gap: 2
+              padding: [4, 4]
+              border: 0.5
+              borderColor: boxEdge
+              radius: 10
+              background: paper
+              Text { text: "Monitor server"; font: headline; fontSize: 16; fontWeight: 900; color: ink; align: center; fill: width }
+              for host in sysTargets {
+                Text { text: host == "local" ? "Local server" : host; font: mono; style: small; color: host == sysTarget ? highlightText : ink; background: host == sysTarget ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 8; padding: [10, 4]; fill: width; onTap: { sysTarget = host; sysPick = false } }
+              }
+            }
+          }
+        }
+        Row {
+          fill: width
+          gap: 4
+          Column {
+            weight: 1
+            gap: 1
+            align: center
+            padding: [2, 2]
+            border: 0.5
+            borderColor: boxEdge
+            background: srv == "up" ? ink : alert
+            radius: 10
+            Text { text: T.srvL; font: mono; fontSize: 10; color: highlightText; align: center; maxLines: 1 }
+            Text { text: srv; font: mono; fontSize: 11; color: highlightText; align: center; maxLines: 1 }
+          }
+          Column {
+            weight: 1
+            gap: 1
+            align: center
+            padding: [2, 2]
+            border: 0.5
+            borderColor: boxEdge
+            background: dev == "on" ? highlight : transparent
+            radius: 10
+            Text { text: T.devL; font: mono; fontSize: 10; color: dev == "on" ? highlightText : faint; align: center; maxLines: 1 }
+            Text { text: dev; font: mono; fontSize: 11; color: dev == "on" ? highlightText : ink; align: center; maxLines: 1 }
+          }
+        }
+      }
+      if sys != null {
+        Column {
+          fill: width
+          gap: 2
+          padding: [2, 2]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          Row {
+            fill: width
+            gap: 3
+            SysMini { label: T.sysCpu; pct: sys.cpu; sub: "${sys.cores} × ${round(sys.mhz)} MHz" }
+            SysMini { label: T.mem; pct: sysMemPct; sub: "${fmtBytes(sys.memU)} / ${fmtBytes(sys.memT)}" }
+            SysMini { label: T.disk; pct: sysDiskPct; sub: "${fmtBytes(sys.dT - sys.dU)} ${T.sysFree}" }
+            SysMini { label: T.sysSwap; pct: sys.swT > 0 ? sysSwPct : 0; sub: sys.swT > 0 ? "${fmtBytes(sys.swU)} / ${fmtBytes(sys.swT)}" : "—" }
+            SysMini { label: T.sysBat; pct: sysBatPct ?? 0; sub: sysBatSub }
+          }
+          Sparkline { values: sysCpuHist; color: ink; area: true; thickness: 2; fill: width; height: 36 }
+          if sysTarget == "local" {
+            Row {
+              fill: width
+              align: center
+              gap: 4
+              Text { text: "↓ ${fmtBytes(sysDown)}/s"; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+              Text { text: "↑ ${fmtBytes(sysUpl)}/s"; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+              Text { text: "${sys.procs} ${T.sysProcs}"; font: mono; style: small; color: faint; maxLines: 1 }
+            }
+          }
+        }
+      } else {
+        Text { text: "…"; font: mono; style: small; color: faint }
+      }
+    }
+    Row {
+      fill: width
+      Text { text: "◉ ${T.shell}"; font: mono; style: small; color: ink; weight: 1 }
+      Text { text: fmtTime(now, "HH:mm:ss"); font: mono; style: small; color: faint }
+      Popup {
+        position: above
+        visible: thPop
+        onDismiss: thPop = false
+        Column {
+          fill: width
+          gap: 4
+          padding: [4, 4]
+          border: 0.5
+          borderColor: boxEdge
+          radius: 10
+          background: paper
+          Text { text: T.thTitle; font: headline; fontWeight: 900; fontSize: 18; color: ink; align: center }
+          Row {
+            Text { text: T.thNow; font: mono; style: small; color: faint; width: 74; maxLines: 1 }
+            Text { text: ssNowThemeText; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          }
+          Row {
+            Text { text: T.thNext; font: mono; style: small; color: faint; width: 74; maxLines: 1 }
+            Text { text: ssNextThemeText; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          }
+          Row {
+            Text { text: T.thRise; font: mono; style: small; color: faint; width: 74; maxLines: 1 }
+            Text { text: ssRiseText; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          }
+          Row {
+            Text { text: T.thSet; font: mono; style: small; color: faint; width: 74; maxLines: 1 }
+            Text { text: ssSetText; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          }
+          Row {
+            Text { text: T.thPlace; font: mono; style: small; color: faint; width: 74; maxLines: 1 }
+            Text { text: ssReady ? "${ssPlaceShow} · ${fixed(ssLat, 3)}, ${fixed(ssLon, 3)}" : T.thNoPlace; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
+          }
+          Input { text: ssCoords; placeholder: T.thCoordsPh; onChange: ssCoords = value }
+          if ssBad {
+            Text { text: T.thBad; font: mono; style: small; color: alert }
+          }
+          Text { text: T.thUseTz; font: mono; style: small; color: ink; border: 0.5; borderColor: boxEdge; radius: 10; padding: [8, 3]; align: center; fill: width; maxLines: 1; onTap: { ssCoords = ""; ssQueue = ssPlan } }
+          Row {
+            gap: 3
+            Text { text: "${T.thUp}: ${ssDayPick}"; font: bodyB; fontSize: 11; color: ssPick == "day" ? highlightText : ink; background: ssPick == "day" ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; weight: 1; maxLines: 1; onTap: ssPick = "day" }
+            Text { text: "${T.thDown}: ${ssNightPick}"; font: bodyB; fontSize: 11; color: ssPick == "night" ? highlightText : ink; background: ssPick == "night" ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; weight: 1; maxLines: 1; onTap: ssPick = "night" }
+          }
+          Input { text: ssQ; placeholder: T.thSearch; onChange: ssQ = value }
+          if ssPick != "" {
+            for row2 in chunk(ssThemeNames.filter(nm => ssQ == "" || contains(lower(nm), lower(ssQ))), 2) {
+              Row {
+                fill: width
+                gap: 3
+                for nm in row2 {
+                  Text { text: nm; font: mono; style: small; color: (ssPick == "day" ? ssDay : ssNight) == nm ? highlightText : ink; background: (ssPick == "day" ? ssDay : ssNight) == nm ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [8, 3]; align: center; weight: 1; maxLines: 1; onTap: { if ssPick == "day" { ssDay = nm } else { ssNight = nm } ssPick = "" } }
+                }
+              }
+            }
+          }
+          Row {
+            gap: 3
+            justify: center
+            Text { text: T.thAuto; font: bodyB; fontSize: 11; color: ssMode == "auto" ? highlightText : ink; background: ssMode == "auto" ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; maxLines: 1; onTap: ssMode = "auto" }
+            Text { text: T.thDayPin; font: bodyB; fontSize: 11; color: ssMode == "day" ? highlightText : ink; background: ssMode == "day" ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; maxLines: 1; onTap: ssMode = "day" }
+            Text { text: T.thNightPin; font: bodyB; fontSize: 11; color: ssMode == "night" ? highlightText : ink; background: ssMode == "night" ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; maxLines: 1; onTap: ssMode = "night" }
+          }
+          Text { text: "${thIsDark ? "☀" : "☾"}  ${T.thToggle}"; font: bodyB; fontSize: 12; color: highlightText; background: highlight; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: { run("/usr/local/bin/omalauncher-theme-sync toggle"); thIsDark = !thIsDark } }
+          Text { text: T.thApply; font: bodyB; fontSize: 12; color: highlightText; background: highlight; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: run("f=$HOME/.config/omalauncher/style/style.toml; t=${sh(ssWanted)}; /usr/local/bin/omalauncher-theme-sync from $(case \"$t\" in *light*) echo light;; *) echo dark;; esac) launcher; [ -z \"$t\" ] && exit 0; c=$(awk -F'\"' '/^[ ]*theme[ ]*=/{print $2;exit}' \"$f\"); [ \"$c\" = \"$t\" ] && exit 0; b=$(awk -F'\"' '/^[ ]*background[ ]*=/{print $2;exit}' \"$f\"); k=1; if [ -n \"$b\" ]; then k=0; for d in \"$HOME/.config/omarchy/themes\" \"$HOME/.local/share/omarchy/themes\"; do [ -f \"$d/$t/backgrounds/$b\" ] && k=1; done; [ -f \"$HOME/.config/omarchy/backgrounds/$t/$b\" ] && k=1; fi; awk -v q='\"' -v t=\"$t\" -v k=\"$k\" '!s && /^[ ]*\\[/ {if (!d) {print \"theme = \" q t q; d=1} s=1} !s && /^[ ]*theme[ ]*=/ {if (!d) {print \"theme = \" q t q; d=1} next} !s && k == 0 && /^[ ]*background[ ]*=/ {next} {print} END {if (!d) print \"theme = \" q t q}' \"$f\" > \"$f.new\" && mv \"$f.new\" \"$f\"") }
+          Text { text: T.thNote; font: mono; style: small; color: faint; align: center }
+          Text { text: T.done; font: mono; fontSize: 12; color: highlightText; background: highlight; border: 0.5; borderColor: boxEdge; radius: 10; padding: [10, 4]; align: center; fill: width; maxLines: 1; onTap: thPop = false }
+        }
+      }
+    }
+    ServerDownBanner { }
+  }
+}

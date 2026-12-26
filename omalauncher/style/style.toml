@@ -1,0 +1,57 @@
+# The launcher's style. The Style menu writes it too; settings left out have
+# their default, and defaults.toml next to this file lists them all.
+# Changes show on the phone within a second; errors.txt says what was ignored.
+
+version = 1
+theme = "monochrome-light"
+background = "2-snow.jpg"
+
+[home]
+app-tiles = false
+recent-apps = false
+app-animation = true
+empty-page-left = false
+empty-page-right = false
+parallax = false
+page-turn = "curl"
+home-page = 3
+columns = 9
+
+[widgets]
+gaps-in = 0
+gaps-out = 0
+opacity = 1
+
+[screens]
+gaps-out = 2
+
+[keybar]
+gaps-out = 2
+
+[icons]
+monochrome = true
+
+[corners]
+scale = 0.5
+
+[status-bar]
+shown = false
+framed = true
+border-width = 1
+
+[navigation-bar]
+framed = true
+border-width = 1
+
+[terminal]
+text = 10
+keyboard-suggestions = false
+splash = ["torus"]
+
+[window]
+keyboard-button = false
+
+[gestures]
+swipe-up = "subnet-app-drawer.owl"
+swipe-down = "subnet-info-deck.owl"
+double-tap = "market-panel-ratefag-typewriter-calc.owl"
