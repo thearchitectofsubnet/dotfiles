@@ -1,0 +1,305 @@
+emacs -nw
+atuin
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+emacs -nw
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+source ~/.local/share/atuin/init.nu
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+source ~/.local/share/atuin/init.nu
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+source ~/.local/share/atuin/init.nu
+nvim 
+nvim
+atuin
+tailscale up
+sudo tailscale up
+atuin
+guix pull
+GUIX_PROFILE="/home/aoeu/.config/guix/current"<\n>     . "$GUIX_PROFILE/etc/profile"<\n>     unset GUIX_PROFILE<\n>
+emacs -nw
+nh
+emacs -nw
+which guix
+emacs -nw
+which guix
+echo $env.PATH
+ls atuin.scm
+cat atuin.scm
+emacs -nw
+sudo guix reconfigure config.scm
+guix --help
+sudo guix syntem reconfigure config.scm
+sudo guix system reconfigure config.scm
+cd ..
+gh
+gh auth login
+git add .
+git commit
+git commit -m "!"
+gp
+git push
+fzf
+zoxide 
+cdf
+cd
+cd .config/
+cdf
+zoxide 
+nu
+nu
+nu
+aoeu
+tailscale up
+tailscale status
+atuin
+Hyprland 
+emacs -nw
+nu
+opencode 
+zellij
+opencode 
+cd .config/guix/
+sudo guix system reconfigure /home/aoeu/.config/guix/config.scm
+sudo
+opencode 
+cd .config/guix/
+opencode 
+sudo
+sudo su
+cd .config/guix/
+emacs -
+emacs
+nu
+openrode
+opencode 
+nu
+emacs ~/.config/nushell/aeon-modules/keybindings/nix.nu
+cd ..
+emacs nushell/aeon-modules/keybindings/
+nu
+bash -c 'cat > /home/aoeu/.config/nushell/aeon-modules/scripts/shape.nu << EOF<\n>def reshape [] {<\n>    cd /ManifoldOS<\n>    git gg<\n>    sudo rm -rf /root/.cache/guile/ccache/3.0-LE-8-4.7/ManifoldOS<\n>    sudo guix pull<\n>    if \$env.LAST_EXIT_CODE == 0 {<\n>        sudo guix system reconfigure /ManifoldOS/constitution.scm<\n>    } else {<\n>        sudo zcat (ls /var/log/guix/drvs/**/*.gz | sort-by modified | last | get name) | tail -20<\n>    }<\n>}<\n>EOF'
+ni
+nu
+ls
+emacs shape.nu
+emacs reshape.nu
+nu
+emacs .config/nushell/config.nu
+emacs nushell/config.nu
+cd nushell/aeon-modules/
+emacs ls.nu
+d
+emacs .
+nu
+d
+emacs .
+nu
+d
+emacs .
+nu
+emacs .
+ls --help
+emocs .
+emacs .
+nu
+emacs .
+d
+emacs .
+tree
+cat config.nu
+d
+emacs .
+nu
+emacs .
+nu
+nu
+nu
+nu
+emacs .
+cd .config/nushell/
+emacs .
+cd .config/nushell/modules/forms/scripts/
+emacs .
+d
+emacs .
+nu
+nu
+nu
+nu
+nu
+nu
+nu
+nu
+nu
+nu
+nu
+emacs 
+Hyprland -v
+sudo tailscale up
+e .config/hypr/hyprland.conf
+emacs .config/hypr/hyprland.conf
+start-hyprland 
+emacs .config/hypr/hyprland.conf
+start-hyprland 
+wezterm
+cd ..
+cd etc/
+sudo emacs config.scm
+sudo guix system reconfigure config.scm
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm -allow-downgrades --no-grafts
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm --allow-downgrades --no-grafts
+start-hyprland 
+wezterm
+start-hyprland 
+emacs .config/hypr/hyprland.conf
+sudo tailscale up
+sudo tailscale status
+sudo tailscale up
+sudo tailscale status
+cd vv
+cd ..
+cd etc/
+cd ..
+cd etc/
+sudo emacs config.scm
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm --allow-downgrades --no-grafts
+sudo tailscale up
+sudo tailscale status
+sudo reboot
+e .config/nushell/
+emacs .config/nushell/
+emacs .config/nushell/env.nu
+emacs .config/nushell/config.nu
+cd ..
+sudo emacs config.scm
+ls
+cd etc/
+sudo emacs config.scm
+cat config.scm
+fzf
+guix search starsship
+guix search starship
+guix search zoxide
+guix search carapace
+sudo emacs config.scm
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm --allow-downgrades --no-grafts
+sudo emacs config.scm
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm --allow-downgrades --no-grafts
+zoxide 
+cd
+emacs .config/nushell/config.nu
+oeu
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+ni
+source ~/.local/share/atuin/init.nu
+nu
+nu
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+atuin init nu | save -f ~/.local/share/atuin/init.nu
+emacs .config/nushell/config.nu
+starship
+cd ..
+ls
+cd etc/
+ls
+sudo emacs config.scm
+sudo /root/.config/guix/current/bin/guix system reconfigure config.scm --allow-downgrades --no-grafts
+emacs ManifoldOS-Reshaping.nu
+cat ManifoldOS-Reshaping-History.nu
+emacs ManifoldOS-Reshaping.nu
+emacs ManifoldOS-Reshaping-History.nu
+emacs -nw ManifoldOS-Reshaping-History.nu
+e dir-info.nu
+emacn dir-info.nu
+emacs dir-info.nu
+emacs .
+nu
+emacs dir-info.nu
+cat dir-info.nu
+emacs dir-info.nu
+emacs fzf-tools.nu
+cd ../../..
+e config.nu
+emacs config.nu
+emacs .
+ni
+emacs .
+emacs dir-info.nu
+tnu
+emacs dir-info.nu
+emacs 
+emacs workspace-vc-roots.nu
+opencode
+cd ..
+cd .config/nushell/modules/forms/scripts/
+opencodu
+opencode
+netstat
+netwatch 
+cd .config/nushell/modules/forms/scripts/
+opecode
+opencode
+rip
+opencode
+cd .config/nushell/modules/forms/scripts/
+opencode
+herdr
+cd ..
+e config.nu
+emacs config.nu
+nu
+exit
+cd .config/nushell/
+emacs config.nu
+nu
+cd .config/nushell/
+e .
+opencode --session ses_0bac64674ffeEbko8kLhJifJfv
+nu
+nu
+cd test/
+ls
+nu
+opencode
+emacs
+cd
+lz
+ls
+emacs .
+pkg install opencode
+emacs .
+emacs --debug-init
+grep -R "straight-use-package\|straight.el\|bootstrap" \<\n>  ~/.config/emacs \<\n>  ~/.emacs.d 2>/dev/null
+grep -RniE 'straight-use-package|straight\.el|bootstrap' ~/.config/emacs ~/.emacs.d 2>/dev/null
+ls -l ~/.config/emacs/straight/repos/straight.el/bootstrap.el
+ls -la ~/.config/emacs/straight
+ls -la ~/.config/emacs/straight/repos
+curl
+mkdir ~/.config/emacs/straight<\n>git clone https://github.com/radian-software/straight.el ~/.config/emacs/straight/repos/straight.el
+ls ~/.config/emacs/straight/repos/straight.el
+ls ~/.config/emacs/straight/repos/straight.el/bootstrap.el
+emacs
+emacs .config/
+pkg install neovim
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+source ~/.local/share/atuin/init.nu
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+pkg install atuin
+mkdir ~/.local/share/atuin/<\n>atuin init nu | save ~/.local/share/atuin/init.nu
+pkg install starship
+grep -RniE 'git-gutter|modaled|pretty-hydra|citar-embark|simple-httpd|embark-consult' ~/.config/emacs/modules ~/.config/emacs/bootstrap.org
+grep -RniE '/home/aoeu/test|aoeu/test' ~/.config/emacs/modules ~/.config/emacs/bootstrap.org
+nu
+nu
+nu
+nu
+y
+nu
+nu
+emacs -Q .
+gh repo clone Subnet
+bash -c 'export LC_ALL=C.utf8; export PLTCOMPILEDROOTS="$HOME/aiu-compiled"; R="$HOME/opt/racket-full/bin"<\n>cat > /tmp/patch-prompt-boxes.rkt <<"EOF"<\n>#lang racket<\n>(define starting-point (vector-ref (current-command-line-arguments) 0))<\n>(define env-path "aiu-shell/shell/crates/aiu-shell-config/default_files/default_env.nu")<\n>(define (fail what) (eprintf "FAILED: ~a\n" what) (exit 1))<\n>(for ([p (list env-path starting-point)])<\n>  (unless (file-exists? p) (fail (format "missing ~a" p))))<\n>(define block-code #<<NU<\n>$env.PROMPT_COMMAND_RIGHT = {|| "│" }<\n><\n>$env.AIU_START = 0<\n><\n>$env.config = ($env.config<\n>    | upsert render_right_prompt_on_last_line true<\n>    | upsert hooks.pre_execution [{||<\n>        let columns = (do -i { (term size).columns } | default 100)<\n>        $env.AIU_START = (date now | into int)<\n>        let bottom_fill = ([0 ($columns - 2)] | math max)<\n>        let bottom_rule = (0..<$bottom_fill | each {|step| "─"} | str join)<\n>        let head = "╭─┤ output ├"<\n>        let head_size = ($head | str length --grapheme-clusters)<\n>        let fill = ([0 ($columns - $head_size - 1)] | math max)<\n>        let rule = (0..<$fill | each {|step| "─"} | str join)<\n>        print $"╰($bottom_rule)╯"<\n>        print $"($head)($rule)╮"<\n>    }]<\n>    | upsert hooks.pre_prompt [{||<\n>        let started = ($env.AIU_START? | default 0)<\n>        if $started > 0 {<\n>            let columns = (do -i { (term size).columns } | default 100)<\n>            let milliseconds = ((((date now | into int) - $started) / 1000000) | math round)<\n>            let code = ($env.LAST_EXIT_CODE? | default 0)<\n>            let head = $"╰─┤ exit ($code)  ($milliseconds)ms ├"<\n>            let head_size = ($head | str length --grapheme-clusters)<\n>            let fill = ([0 ($columns - $head_size - 1)] | math max)<\n>            let rule = (0..<$fill | each {|step| "─"} | str join)<\n>            print $"($head)($rule)╯"<\n>            $env.AIU_START = 0<\n>        }<\n>    }])<\n>NU<\n>  )<\n>(define lines (file->lines env-path))<\n>(define anchor "$env.PROMPT_COMMAND_RIGHT = {|| \"\" }")<\n>(define (count-line l) (length (filter (lambda (x) (equal? x l)) lines)))<\n>(define done (string-contains? (file->string env-path) "AIU_START"))<\n>(unless (or done (= (count-line anchor) 1))<\n>  (fail (format "anchor found ~a times: ~a" (count-line anchor) anchor)))<\n>(define new-lines<\n>  (if done<\n>      lines<\n>      (append* (for/list ([x lines])<\n>                 (if (equal? x anchor) (string-split block-code "\n" #:trim? #f) (list x))))))<\n>(define note<\n>  "- The shell prompt boxes: input box = top edge from PROMPT_COMMAND, left side from PROMPT_INDICATOR, right side from PROMPT_COMMAND_RIGHT shown on the last line (render_right_prompt_on_last_line), bottom edge printed by the pre_execution hook; output box = top edge from pre_execution and bottom edge with exit code and milliseconds from the pre_prompt hook, using env AIU_START; output has no side bars because programs write straight to the terminal.")<\n>(define sp-old (file->string starting-point))<\n>(unless (string-contains? sp-old note)<\n>  (display-to-file (string-append note "\n" sp-old) starting-point #:exists (quote truncate)))<\n>(display-lines-to-file new-lines env-path #:exists (quote truncate))<\n>(printf "patched prompt boxes\n")<\n>EOF<\n>"$R/racket" /tmp/patch-prompt-boxes.rkt "ai-starting-point.md" < /dev/null; echo "patch exit $?"<\n>echo "=== test"; cp "aiu-shell/shell/crates/aiu-shell-config/default_files/default_env.nu" /tmp/aiu-prompt-test.nu<\n>cat >> /tmp/aiu-prompt-test.nu <<"EOF"<\n>print (do $env.PROMPT_COMMAND | str trim)<\n>print "│ ls"<\n>do --env ($env.config.hooks.pre_execution | first)<\n>print "sample output"<\n>do --env ($env.config.hooks.pre_prompt | first)<\n>print $env.config.render_right_prompt_on_last_line<\n>EOF<\n>nu --no-config-file /tmp/aiu-prompt-test.nu < /dev/null 2>&1 | head -n 14 | cut -c1-170<\n>echo "=== compiled and target folders"; find . -type d \( -name compiled -o -name target \) < /dev/null | wc -l'
+exit
+ls
+lsbash -c 'export LC_ALL=C.utf8<\n>echo "=== reedline sources"; find "$HOME/.cargo" /root/.cargo "$HOME/aiu-target" "$HOME/opt" -maxdepth 5 -type d -name "reedline-*" < /dev/null 2>/dev/null | head -n 6 | cut -c1-170<\n>P=$(find "$HOME/.cargo" /root/.cargo -maxdepth 5 -type d -name "reedline-0.52*" < /dev/null 2>/dev/null | head -n 1)<\n>echo "=== chosen"; echo "$P" | cut -c1-170<\n>echo "=== src files"; ls "$P/src" "$P/src/painting" < /dev/null 2>&1 | head -n 40 | tr "\n" " " | fold -w 100<\n>echo; echo "=== clear calls"; grep -rn "Clear(\|ClearType" "$P/src" < /dev/null | head -n 20 | cut -c1-170<\n>echo "=== painter fns"; grep -n "pub fn \|fn " "$P/src/painting/painter.rs" < /dev/null | head -n 50 | cut -c1-170<\n>echo "=== prompt render"; grep -n "fn \|render_prompt\|right_prompt" "$P/src/painting/prompt_lines.rs" < /dev/null | head -n 30 | cut -c1-170<\n>echo "=== license"; head -n 2 "$P/LICENSE" < /dev/null | cut -c1-170<\n>echo "=== compiled and target folders"; find . -type d \( -name compiled -o -name target \) < /dev/null | wc -l'
+exit

@@ -3,8 +3,8 @@
 # Changes show on the phone within a second; errors.txt says what was ignored.
 
 version = 1
-theme = "monochrome-light"
-background = "2-snow.jpg"
+theme = "monochrome-dark"
+background = "black.jpg"
 
 [home]
 app-tiles = false
@@ -14,19 +14,19 @@ empty-page-left = false
 empty-page-right = false
 parallax = false
 page-turn = "curl"
-home-page = 3
+home-page = 1
 columns = 9
 
 [widgets]
-gaps-in = 0
-gaps-out = 0
+gaps-in = 3
+gaps-out = 3
 opacity = 1
 
 [screens]
-gaps-out = 2
+gaps-out = 5
 
 [keybar]
-gaps-out = 2
+gaps-out = 5
 
 [icons]
 monochrome = true
