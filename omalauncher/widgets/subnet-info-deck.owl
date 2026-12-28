@@ -16,7 +16,6 @@ panel "Subnet Info Deck" {
   // Weather like the weather-net widget: place from ipapi, forecast from Open-Meteo.
   source wgeo = http("https://ipapi.co/json/") every 6h timeout 10s json
   source cal = android.calendar
-  source quakes = http("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.geojson") every 15m timeout 15s json
 
   // Which place the weather is for: the phone's own place, or a home city.
   state wCity = "local" persist
@@ -56,6 +55,7 @@ panel "Subnet Info Deck" {
   state ckSky = true persist
   state ck24 = true persist
   state ckFmt = 0 persist
+  state quakeExpanded = false
   state ckSet = false
   state thIsDark = false persist
   state thApplied = null persist
@@ -81,6 +81,8 @@ panel "Subnet Info Deck" {
   let wLat = wCity == "ny" ? 40.7128 : wCity == "paris" ? 48.8566 : wCity == "seoul" ? 37.5665 : wCity == "tokyo" ? 35.6762 : wgeo == null ? null : wgeo.latitude
   let wLon = wCity == "ny" ? -74.006 : wCity == "paris" ? 2.3522 : wCity == "seoul" ? 126.9780 : wCity == "tokyo" ? 139.6503 : wgeo == null ? null : wgeo.longitude
   let wTimeZone = wCity == "ny" ? "America/New_York" : wCity == "paris" ? "Europe/Paris" : wCity == "seoul" ? "Asia/Seoul" : wCity == "tokyo" ? "Asia/Tokyo" : null
+  let quakePlace = wCity == "local" ? "LOCAL" : wCity == "tokyo" ? "JAPAN" : wCity == "ny" ? "NEW YORK" : wCity == "paris" ? "FRANCE" : wCity == "seoul" ? "SOUTH KOREA" : upper(wCity)
+  source quakes = http(wLat == null || wLon == null ? null : "https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${enc(fmtTime(now - 604800, "yyyy-MM-dd", "UTC", "en"))}&endtime=${enc(fmtTime(now, "yyyy-MM-dd", "UTC", "en"))}&minmagnitude=2.5&latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&maxradiuskm=500&orderby=time&limit=100") every 15m timeout 15s json
   let pinnedMoriQuotes = moriQuotes.filter(q => q.id == moriPinnedId)
   let currentMoriQuote = len(pinnedMoriQuotes) > 0 ? pinnedMoriQuotes[0] : len(moriQuotes) > 0 ? moriQuotes[moriQuoteIndex % len(moriQuotes)] : null
   source wx = http(wLat == null ? null : "https://api.open-meteo.com/v1/forecast?latitude=${enc(str(wLat))}&longitude=${enc(str(wLon))}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,relative_humidity_2m,surface_pressure,is_day&hourly=temperature_2m,weather_code,precipitation_probability,uv_index&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&forecast_days=7&timezone=auto") every 30m timeout 15s json
@@ -124,6 +126,34 @@ panel "Subnet Info Deck" {
   source bat = android.battery
   source pw = android.power every 2s
   source net = android.network every 2s
+
+  let repoStatusScript = """
+    repo=/root/subnet
+    if [ ! -d "$repo/.git" ]; then
+      printf '{"ok":false,"branch":"","ahead":0,"behind":0,"tracked":0,"untracked":0}\n'
+      exit 0
+    fi
+    git -C "$repo" fetch --quiet 2>/dev/null || true
+    branch=$(git -C "$repo" symbolic-ref --short HEAD 2>/dev/null || echo detached)
+    upstream=$(git -C "$repo" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)
+    tracked=$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)
+    tracked_n=$(printf '%s\n' "$tracked" | awk 'NF {n++} END {print n+0}')
+    untracked=$(timeout 5 git -C "$repo" ls-files --others --exclude-standard 2>/dev/null)
+    untracked_n=$(printf '%s\n' "$untracked" | awk 'NF {n++} END {print n+0}')
+    ahead=0; behind=0
+    if [ -n "$upstream" ]; then
+      counts=$(git -C "$repo" rev-list --left-right --count "HEAD...@{upstream}" 2>/dev/null || echo "0 0")
+      ahead=$(printf '%s\n' "$counts" | awk '{print $1+0}')
+      behind=$(printf '%s\n' "$counts" | awk '{print $2+0}')
+    fi
+    branch=$(printf '%s' "$branch" | sed 's/\\/\\\\/g; s/"/\\"/g')
+    printf '{"ok":true,"branch":"%s","ahead":%d,"behind":%d,"tracked":%d,"untracked":%d}\n' \
+      "$branch" "$ahead" "$behind" "$tracked_n" "$untracked_n"
+  """
+  let repoStatusCommand = sysTarget == "local" ? "bash -c ${sh(repoStatusScript)}" : "printf %s ${sh(repoStatusScript)} | ssh -o BatchMode=yes -o ConnectTimeout=5 ${sh(sysTarget)} bash -s"
+  source repoRaw = cmd(repoStatusCommand) every 30s timeout 20s json status
+  let repo = repoRaw != null && repoRaw.ok ? repoRaw.out : null
+  state repoRun = ""
 
   state sysDown = 0
   state sysUpl = 0
@@ -881,9 +911,102 @@ component Heading(title) {
       fill: width
       align: center
       gap: 3
-      Text { text: "Subnet Info Deck"; font: headline; fontSize: 19; fontWeight: 900; color: ink; weight: 1 }
+      Text { text: sysTarget == "local" ? "Local Server" : sysTarget; font: headline; fontSize: 19; fontWeight: 900; color: ink; weight: 1 }
       Text { text: srv == "up" ? "SERVER UP" : "SERVER DOWN"; font: mono; fontSize: 8; color: srv == "up" ? ink : "#ffffff"; background: srv == "up" ? alpha(accent, 0.14) : alert; border: 0.5; borderColor: srv == "up" ? boxEdge : alert; radius: 8; padding: [5, 2]; maxLines: 1 }
       Text { text: "⚙"; font: mono; fontSize: 13; color: faint; border: 0.5; borderColor: boxEdge; radius: 10; padding: [7, 2]; maxLines: 1; onTap: ckSet = true }
+    }
+    Column {
+      fill: width
+      gap: 2
+      padding: [3, 3]
+      border: 0.5
+      borderColor: boxEdge
+      radius: 10
+      Row {
+        fill: width
+        align: center
+        gap: 3
+        Text { text: "SERVER MONITOR"; font: mono; fontSize: 10; color: accent; letterSpacing: 2; weight: 1 }
+        Text { text: sysTarget == "local" ? "local" : sysTarget; font: mono; style: small; color: ink; maxLines: 1 }
+        Text { text: "▾"; font: mono; style: small; color: ink; border: 0.5; borderColor: boxEdge; radius: 8; padding: [6, 3]; onTap: sysPick = !sysPick }
+        Popup {
+          position: above
+          visible: sysPick
+          onDismiss: sysPick = false
+          Column {
+            width: 240
+            gap: 2
+            padding: [4, 4]
+            border: 0.5
+            borderColor: boxEdge
+            radius: 10
+            background: paper
+            Text { text: "Monitor server"; font: headline; fontSize: 16; fontWeight: 900; color: ink; align: center; fill: width }
+            for host in sysTargets {
+              Text { text: host == "local" ? "Local server" : host; font: mono; style: small; color: host == sysTarget ? highlightText : ink; background: host == sysTarget ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 8; padding: [10, 4]; fill: width; onTap: { sysTarget = host; sysPick = false } }
+            }
+          }
+        }
+      }
+      if sys != null {
+        Row {
+          fill: width
+          gap: 3
+          SysMini { label: T.sysCpu; pct: sys.cpu; sub: "${sys.cores} × ${round(sys.mhz)} MHz" }
+          SysMini { label: T.mem; pct: sysMemPct; sub: "${fmtBytes(sys.memU)} / ${fmtBytes(sys.memT)}" }
+          SysMini { label: T.disk; pct: sysDiskPct; sub: "${fmtBytes(sys.dT - sys.dU)} ${T.sysFree}" }
+          SysMini { label: T.sysSwap; pct: sys.swT > 0 ? sysSwPct : 0; sub: sys.swT > 0 ? "${fmtBytes(sys.swU)} / ${fmtBytes(sys.swT)}" : "—" }
+          SysMini { label: T.sysBat; pct: sysBatPct ?? 0; sub: sysBatSub }
+        }
+        Column {
+          fill: width
+          gap: 2
+          Row {
+            fill: width
+            align: center
+            gap: 3
+            Text { text: "SUBNET REPO"; font: mono; fontSize: 10; color: accent; letterSpacing: 2; weight: 1 }
+            Text { text: repo == null ? "…" : repo.ok ? "${repo.branch}" : "offline"; font: mono; fontSize: 10; color: repo != null && repo.ok ? ink : alert; maxLines: 1 }
+          }
+          if repo != null && repo.ok {
+            Row {
+              fill: width
+              gap: 3
+              Text { text: "${repo.tracked} tracked"; font: mono; style: small; color: repo.tracked > 0 ? highlightText : faint; background: repo.tracked > 0 ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 8; padding: [6, 3]; maxLines: 1 }
+              Text { text: "${repo.untracked} untracked"; font: mono; style: small; color: repo.untracked > 0 ? ink : faint; border: 0.5; borderColor: boxEdge; radius: 8; padding: [6, 3]; maxLines: 1 }
+              Text { text: repo.behind > 0 ? "${repo.ahead} ahead · ${repo.behind} behind" : "${repo.ahead} ahead"; font: mono; style: small; color: repo.ahead > 0 || repo.behind > 0 ? ink : faint; weight: 1; align: end; maxLines: 1 }
+            }
+          }
+          if repo.tracked > 0 || repo.untracked > 0 || repo.ahead > 0 {
+            Text {
+              text: "GIT PUSH ALL"
+              font: mono
+              fontSize: 11
+              fontWeight: 900
+              color: highlightText
+              background: accent
+              border: 0.5
+              borderColor: boxEdge
+              radius: 8
+              height: 54
+              padding: [14, 8]
+              align: center
+              fill: width
+              maxLines: 1
+              onTap: {
+                haptic("medium")
+                if sysTarget == "local" {
+                  repoRun = run("bash ~/.config/omalauncher/scripts/Push.sh")
+                } else {
+                  repoRun = run("cat ~/.config/omalauncher/scripts/Push.sh | ssh -o BatchMode=yes -o ConnectTimeout=5 ${sh(sysTarget)} bash -s")
+                }
+              }
+            }
+          }
+        }
+      } else {
+        Text { text: "…"; font: mono; style: small; color: faint }
+      }
     }
 
     // Date, time, and planet state share one box.
@@ -1522,21 +1645,6 @@ component Heading(title) {
           }
         }
       }
-      if quakeCount >= 0 {
-        Row {
-          fill: width
-          height: 34
-          gap: 6
-          align: center
-          padding: [3, 4]
-          border: 0.5
-          borderColor: boxEdge
-          radius: 10
-          Text { text: "SEISMIC"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
-          Text { text: "${quakeCount} M4.5+"; font: headline; fontSize: 14; fontWeight: 900; color: quakeCount > 0 ? ink : faint; weight: 1; maxLines: 1 }
-          Text { text: "STRONGEST M${fixed(quakeStrongest, 1)}"; font: mono; fontSize: 8; color: faint; maxLines: 1 }
-        }
-      }
       if ckCities {
         Row {
           fill: width
@@ -2053,113 +2161,67 @@ component Heading(title) {
           Text { text: "${T.aqTitle}: ${aq == null ? "…" : T.aqOff}"; font: mono; style: small; color: faint }
         }
       }
-
-    }
-    }
-    // System details follow the selected-location weather and sky.
-    Column {
-      fill: width
-      gap: 2
-      padding: [2, 2]
-      border: 0.5
-      borderColor: boxEdge
-      radius: 10
       Column {
         fill: width
         gap: 2
+        padding: [2, 2]
         border: 0.5
         borderColor: boxEdge
         radius: 10
-        padding: [3, 2]
-        Text { text: T.selfAd; font: cyberF; fontSize: 13; fontWeight: 900; letterSpacing: 3; color: srv == "up" ? accent : alert; align: center }
-        Text { text: "SUBNET"; font: cyberF; fontSize: 22; letterSpacing: 3; color: ink; align: center; maxLines: 1 }
-        Row {
-          fill: width
+        Text {
+          text: quakeExpanded ? "HIDE ${quakePlace} SEISMIC" : "${quakePlace} · SEISMIC ADVANCED MODE · ${quakeCount} EVENTS"
+          font: mono
+          fontSize: 11
+          fontWeight: 900
+          color: ink
+          background: quakeExpanded ? highlight : transparent
+          border: 0.5
+          borderColor: boxEdge
+          radius: 8
+          height: 48
+          padding: [12, 6]
           align: center
-          gap: 3
-          Text { text: "monitor"; font: mono; style: small; color: faint; maxLines: 1 }
-          Text { text: sysTarget == "local" ? "local server" : sysTarget; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
-          Text { text: "▾"; font: mono; style: small; color: ink; border: 0.5; borderColor: boxEdge; radius: 8; padding: [6, 3]; onTap: sysPick = !sysPick }
-          Popup {
-            position: above
-            visible: sysPick
-            onDismiss: sysPick = false
-            Column {
-              width: 240
-              gap: 2
-              padding: [4, 4]
-              border: 0.5
-              borderColor: boxEdge
-              radius: 10
-              background: paper
-              Text { text: "Monitor server"; font: headline; fontSize: 16; fontWeight: 900; color: ink; align: center; fill: width }
-              for host in sysTargets {
-                Text { text: host == "local" ? "Local server" : host; font: mono; style: small; color: host == sysTarget ? highlightText : ink; background: host == sysTarget ? highlight : transparent; border: 0.5; borderColor: boxEdge; radius: 8; padding: [10, 4]; fill: width; onTap: { sysTarget = host; sysPick = false } }
+          fill: width
+          maxLines: 1
+          onTap: { quakeExpanded = !quakeExpanded; haptic("light") }
+        }
+        if quakeExpanded {
+          Text { text: "USGS · ${quakePlace} (${wPlaceN}) · 500 KM · PAST 7 DAYS · M2.5+ · strongest M${fixed(quakeStrongest, 1)}"; font: mono; style: small; color: faint; maxLines: 1 }
+          if quakes == null {
+            Text { text: "Loading earthquake feed…"; font: mono; style: small; color: faint }
+          } else if quakeCount == 0 {
+            Text { text: "No M2.5+ events near ${wPlaceN} in the past week."; font: mono; style: small; color: faint }
+          } else {
+            for quake in take(quakeFeatures.sortBy(q => -(q.properties.time ?? 0)), 8) key quake.id {
+              Column {
+                fill: width
+                gap: 1
+                padding: [3, 3]
+                border: 0.5
+                borderColor: boxEdge
+                radius: 8
+                onTap: url(quake.properties.url)
+                Row {
+                  fill: width
+                  gap: 3
+                  Text { text: "M${fixed(quake.properties.mag ?? 0, 1)}"; font: headline; fontSize: 16; fontWeight: 900; color: ink; maxLines: 1 }
+                  Text { text: quake.properties.place ?? "Unknown location"; font: mono; style: small; color: ink; weight: 1; maxLines: 2 }
+                  Text { text: fmtAgo((quake.properties.time ?? 0) / 1000, now); font: mono; style: small; color: faint; maxLines: 1 }
+                }
+                Text {
+                  text: "DEPTH ${round(quake.geometry.coordinates[2] ?? 0)} km · ${upper(quake.properties.status ?? "unknown")}${quake.properties.tsunami == 1 ? " · TSUNAMI FLAG" : ""}"
+                  font: mono
+                  fontSize: 8
+                  color: faint
+                  maxLines: 1
+                }
               }
             }
           }
         }
-        Row {
-          fill: width
-          gap: 4
-          Column {
-            weight: 1
-            gap: 1
-            align: center
-            padding: [2, 2]
-            border: 0.5
-            borderColor: boxEdge
-            background: srv == "up" ? ink : alert
-            radius: 10
-            Text { text: T.srvL; font: mono; fontSize: 10; color: highlightText; align: center; maxLines: 1 }
-            Text { text: srv; font: mono; fontSize: 11; color: highlightText; align: center; maxLines: 1 }
-          }
-          Column {
-            weight: 1
-            gap: 1
-            align: center
-            padding: [2, 2]
-            border: 0.5
-            borderColor: boxEdge
-            background: dev == "on" ? highlight : transparent
-            radius: 10
-            Text { text: T.devL; font: mono; fontSize: 10; color: dev == "on" ? highlightText : faint; align: center; maxLines: 1 }
-            Text { text: dev; font: mono; fontSize: 11; color: dev == "on" ? highlightText : ink; align: center; maxLines: 1 }
-          }
-        }
       }
-      if sys != null {
-        Column {
-          fill: width
-          gap: 2
-          padding: [2, 2]
-          border: 0.5
-          borderColor: boxEdge
-          radius: 10
-          Row {
-            fill: width
-            gap: 3
-            SysMini { label: T.sysCpu; pct: sys.cpu; sub: "${sys.cores} × ${round(sys.mhz)} MHz" }
-            SysMini { label: T.mem; pct: sysMemPct; sub: "${fmtBytes(sys.memU)} / ${fmtBytes(sys.memT)}" }
-            SysMini { label: T.disk; pct: sysDiskPct; sub: "${fmtBytes(sys.dT - sys.dU)} ${T.sysFree}" }
-            SysMini { label: T.sysSwap; pct: sys.swT > 0 ? sysSwPct : 0; sub: sys.swT > 0 ? "${fmtBytes(sys.swU)} / ${fmtBytes(sys.swT)}" : "—" }
-            SysMini { label: T.sysBat; pct: sysBatPct ?? 0; sub: sysBatSub }
-          }
-          Sparkline { values: sysCpuHist; color: ink; area: true; thickness: 2; fill: width; height: 36 }
-          if sysTarget == "local" {
-            Row {
-              fill: width
-              align: center
-              gap: 4
-              Text { text: "↓ ${fmtBytes(sysDown)}/s"; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
-              Text { text: "↑ ${fmtBytes(sysUpl)}/s"; font: mono; style: small; color: ink; weight: 1; maxLines: 1 }
-              Text { text: "${sys.procs} ${T.sysProcs}"; font: mono; style: small; color: faint; maxLines: 1 }
-            }
-          }
-        }
-      } else {
-        Text { text: "…"; font: mono; style: small; color: faint }
-      }
+
+    }
     }
     Row {
       fill: width

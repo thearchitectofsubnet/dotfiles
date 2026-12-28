@@ -13,7 +13,26 @@ version = 1
 columns = 9
 
 [[page]]
+face = "market-face-djoystick-launch-deck.owl"
+
+[[page]]
 tiles = [
-  { widget = "subnet-home.owl", x = 0, y = 0, w = 9, h = 7 },
-  { widget = "terminal-my4euq8e.owl", x = 0, y = 7, w = 9, h = 10 },
+  { widget = "subnet-home.owl", x = 0, y = 0, w = 9, h = 16 },
+  { widget = "market-2smallblls-t-300.owl", x = 0, y = 16, w = 2, h = 1 },
+  { app = "com.retroarch", x = 2, y = 16 },
+  { app = "com.google.android.apps.translate", x = 5, y = 16 },
+  { app = "jp.nonbili.noutube", x = 6, y = 16 },
+  { widget = "market-mr-zapi-animated-folder.owl", x = 7, y = 16, w = 1, h = 1 },
+  { widget = "folder-new1.owl", x = 8, y = 16, w = 1, h = 1 },
+]
+
+[[page]]
+tiles = [
+  { widget = "market-mt0wa1ther-walk-compass.owl", x = 0, y = 0, w = 4, h = 3 },
+  { widget = "market-prathamesr-sky-tonight.owl", x = 4, y = 0, w = 3, h = 3 },
+  { widget = "market-pinkpamax-song-lines.owl", x = 0, y = 3, w = 9, h = 2 },
+  { widget = "market-mt0wa1ther-walk-log.owl", x = 0, y = 5, w = 4, h = 4 },
+  { widget = "market-mt0wa1ther-walk-snack.owl", x = 5, y = 5, w = 4, h = 4 },
+  { widget = "market-itskaitou-watchlist.owl", x = 0, y = 9, w = 9, h = 3 },
+  { widget = "market-prathamesr-koi-pond-clock.owl", x = 0, y = 12, w = 9, h = 5 },
 ]

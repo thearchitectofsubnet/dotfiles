@@ -1,0 +1,1 @@
+runtime: items: the pattern "^(.+?)([0-9]{3,})?-[A-Z]+$" takes too long: a repeated group with a repeat inside, like (a+)+ or (.*x){5}, or .* several times over long text, tries ever more ways to match; it's off until the launcher restarts

@@ -1,1 +1,0 @@
-runtime: warning: runs `launcher`, which isn't installed; add its package to requires { pacman: [...] }
