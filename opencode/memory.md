@@ -33,6 +33,7 @@ that project's AGENTS.md.
 
 ## Package manager
 
-- The single manifest is `runpm/manifests/console.run`.
+- `.run` is the ONLY source in `engine-console`: never write `.rs` or `target/` into the source tree, never add an external tangler or tangle stage to a manifest. The PM reads `.run` code directly on local export (`copy_local_folder` in `src/package_manager/install/local-perform.rs` tangles via `tangle_document` into staging under `~/.local/share/state/work/<package>` only). One manifest (`engine-console/manifests/critical/console.run`), one package `console`, one delivered binary `console`; all tools are subcommands of it.
+- The single manifest is `subnet-engine/engine-console/manifests/critical/console.run` (old `runpm/manifests/console.run` and 57 other manifests deleted 2026-12-28).
 - `runpm` is the one PM binary: the ratatui UI plus the engine linked in from `runpm/package-manager` (one workspace, one package, one install; the old separate `subnet-pm` package is gone).
 - Local source pins are content hashes of the tree: `store/local-source-pin.rs` must emit a 40-hex git id, because `Source::new` silently drops anything else (`is_git_id`). A 16-hex hash left the spec Local with an empty pin, so every apply skipped as unchanged (fixed 2026-12-21 with `hex40`).
